@@ -1,0 +1,5 @@
+__pycache__/
+*.py[cod]
+
+# Local camera footage
+*.mp4
