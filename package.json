@@ -1,0 +1,17 @@
+{
+  "name": "resto-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node desktop/server.mjs",
+    "test": "node --test desktop/*.test.mjs",
+    "model:download": "node desktop/download-model.mjs"
+  },
+  "dependencies": {
+    "onnxruntime-node": "1.23.2"
+  }
+}

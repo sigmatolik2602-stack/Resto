@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RESTO Desktop</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" type="module"></script>
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand"><span class="brand-mark">R</span><div>RESTO<small>DESKTOP</small></div></div>
+    <nav aria-label="Разделы">
+      <a href="#overview"><span>◫</span>Главная</a>
+      <a href="#camera"><span>◉</span>Камеры</a>
+      <a href="#tables"><span>▦</span>Столики</a>
+      <a href="#visits"><span>◷</span>Посещения</a>
+      <a href="#payments"><span>▤</span>Оплаты</a>
+      <a href="#reports"><span>▥</span>Отчёты</a>
+    </nav>
+    <div class="local"><i></i>Локальная система</div>
+  </aside>
+  <main>
+    <header class="topbar"><span>Управление рестораном</span><button id="fullscreen" class="quiet">На весь экран</button></header>
+    <div class="workspace">
+      <p id="alert" role="alert" hidden></p>
+      <section id="overview" class="page">
+        <header class="heading"><div><h1>Главная</h1><p>Текущее состояние зала и расчётов</p></div><a class="button primary" href="#camera">Открыть камеры <span>↗</span></a></header>
+        <div class="metrics">
+          <article><span>Столики заняты</span><strong id="occupied">—</strong></article>
+          <article><span>Гостей за столиками</span><strong id="guests">—</strong></article>
+          <article><span>Завершено посещений</span><strong id="completed">—</strong></article>
+          <article><span>Требуют проверки расчёта</span><strong id="review">—</strong></article>
+        </div>
+        <article class="panel"><div class="panel-head"><h2>Столики по залам</h2><a href="#tables">Управление →</a></div><div id="halls" class="content"></div></article>
+      </section>
+      <section id="camera" class="page" hidden>
+        <header class="heading"><div><h1>Камеры</h1><p>Запись тестового клипа и просмотр локального видео</p></div><label class="button primary" for="video-file">Открыть видео <span>＋</span></label><input id="video-file" type="file" accept="video/*" class="visually-hidden"></header>
+        <div class="camera-grid">
+          <article class="panel">
+            <div class="panel-head"><h2>Просмотр видео</h2><span id="media-state" class="pill">Нет источника</span></div>
+            <div class="player"><video id="player" controls muted playsinline hidden></video><canvas id="overlay" hidden></canvas><div id="video-empty"><span class="lens">◉</span><strong>Выберите источник</strong><p>Откройте видеофайл или запишите клип с камеры.</p></div></div>
+            <div class="media-footer"><span id="media-title">—</span><button id="analyze" disabled>Анализ кадра</button><a id="save-clip" download="resto-test.mp4" hidden>Скачать MP4 ↓</a></div>
+          </article>
+          <article class="panel source">
+            <div class="panel-head"><h2>Источник камеры</h2></div>
+            <form id="capture" class="content stack">
+              <label>Тип источника<select name="kind"><option value="url">Сетевой поток</option><option value="usb">USB-камера</option></select></label>
+              <label>Адрес или устройство<input name="source" required autocomplete="off" spellcheck="false" placeholder="rtsp://camera.local/stream"></label>
+              <label>Длительность, сек.<input type="number" name="seconds" min="1" max="60" value="10" required></label>
+              <button class="primary" type="submit">Записать тестовый клип</button>
+              <button id="cancel-capture" type="button" hidden>Отменить запись</button>
+              <p class="hint">Записывается только видео. Вы можете сохранить клип после просмотра.</p>
+            </form>
+          </article>
+        </div>
+        <p id="capture-status" role="status"></p>
+      </section>
+      <section id="tables" class="page" hidden>
+        <header class="heading"><div><h1>Столики</h1><p>Номера, вместимость и текущие посещения</p></div><button class="primary" id="add-table">Добавить столик ＋</button></header>
+        <article class="panel"><div id="table-list" class="content"></div></article>
+      </section>
+      <section id="visits" class="page" hidden>
+        <header class="heading"><div><h1>Посещения</h1><p>Последние 100 посещений</p></div></header>
+        <article class="panel"><div id="visit-list" class="content"></div></article>
+      </section>
+      <section id="payments" class="page" hidden>
+        <header class="heading"><div><h1>Оплаты</h1><p id="revenue"></p></div></header>
+        <article class="panel"><div id="payment-list" class="content"></div></article>
+      </section>
+      <section id="reports" class="page" hidden>
+        <header class="heading"><div><h1>Отчёты</h1><p>Посещения за выбранный период</p></div></header>
+        <article class="panel">
+          <form id="report-form" class="content stack report-filters">
+            <label>С даты<input required type="date" name="from"></label>
+            <label>По дату включительно<input required type="date" name="to"></label>
+            <label>Зал<select name="hall"><option value="">Все залы</option></select></label>
+            <button class="primary" type="submit">Показать</button>
+            <button id="report-download" type="button" disabled>Скачать CSV</button>
+          </form>
+        </article>
+        <p id="report-summary" role="status"></p>
+        <article id="report-results" class="panel" hidden><div id="report-list" class="content"></div></article>
+      </section>
+    </div>
+  </main>
+  <dialog id="editor"><form id="editor-form" class="stack"><h2 id="editor-title"></h2><div id="fields" class="stack"></div><p id="editor-error" role="alert" hidden></p><div class="actions"><button id="close-editor" type="button">Отмена</button><button type="submit" class="primary">Сохранить</button></div></form></dialog>
+</body>
+</html>

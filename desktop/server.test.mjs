@@ -1,0 +1,78 @@
+import { once } from 'node:events';
+import { execFile } from 'node:child_process';
+import { createServer } from 'node:http';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createApp } from './server.mjs';
+
+async function listen(server,t) {
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  return `http://127.0.0.1:${server.address().port}`;
+}
+
+const post = (url,data)=>fetch(url,{
+  method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),
+});
+
+test('visit lifecycle and payment correction survive a database reopen',async t=>{
+  const dir = await mkdtemp(join(tmpdir(),'resto-test-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const path = join(dir,'resto.sqlite');
+  const server = createApp(path);
+  const url = await listen(server,t);
+  let res = await post(url+'/api/tables',{number:'12',hall:'Зал',capacity:4});
+  assert.equal(res.status,200);
+  const tableId = (await res.json()).tables[0].id;
+  res = await post(url+'/api/visits/start',{tableId,guests:2});
+  const visitId = (await res.json()).visits[0].id;
+  assert.equal((await post(url+'/api/visits/start',{tableId,guests:2})).status,409);
+  res = await post(url+'/api/payments',{visitId,amountMinor:15000});
+  assert.equal(res.status,200);
+  const payment = (await res.json()).payments[0];
+  assert.equal((await post(url+'/api/visits/end',{visitId})).status,200);
+  res = await post(url+'/api/payments/correct',{paymentId:payment.id,reason:'Ошибка'});
+  assert.equal(res.status,200);
+  const reopened = await listen(createApp(path),t);
+  const state = await (await fetch(reopened+'/api/state')).json();
+  assert.deepEqual(state.summary,{completed:1,review:1,revenue:0});
+  assert.equal(state.payments[0].reason,'Ошибка');
+  const from = new Date(Date.now()-86400000).toISOString();
+  const to = new Date(Date.now()+86400000).toISOString();
+  const query = new URLSearchParams({from,to,hall:'Зал'});
+  const report = await (await fetch(reopened+'/api/reports/visits?'+query)).json();
+  assert.equal(report.length,1);
+  assert.equal(report[0].guests,2);
+  assert.equal(report[0].amount_minor,null);
+  query.set('hall','Другой зал');
+  assert.deepEqual(await (await fetch(reopened+'/api/reports/visits?'+query)).json(),[]);
+  assert.equal((await fetch(url+'/api/state',{headers:{Origin:'https://example.org'}})).status,403);
+});
+
+test('HTTP capture returns readable H.264 MP4 without the input audio',async t=>{
+  const run = promisify(execFile);
+  const directory = await mkdtemp(join(tmpdir(),'resto-test-'));
+  t.after(()=>rm(directory,{recursive:true,force:true}));
+  const input = join(directory,'source.mp4');
+  const output = join(directory,'clip.mp4');
+  await run('ffmpeg',['-v','error','-f','lavfi','-i','testsrc2=size=320x180:rate=15',
+    '-f','lavfi','-i','sine=frequency=440','-t','2','-c:v','libx264','-c:a','aac','-movflags','+faststart',input]);
+  const fixture = await readFile(input);
+  const source = await listen(createServer((req,res)=>{
+    res.writeHead(200,{'Content-Type':'video/mp4','Content-Length':fixture.length}).end(fixture);
+  }),t);
+  const url = await listen(createApp(':memory:'),t);
+  const response = await post(url+'/api/camera/record',{kind:'url',source,seconds:1});
+  assert.equal(response.status,200,await response.clone().text().then(text=>text.slice(0,200)));
+  await writeFile(output,Buffer.from(await response.arrayBuffer()));
+  const {stdout} = await run('ffprobe',['-v','error','-show_streams','-of','json',output]);
+  const [stream,...others] = JSON.parse(stdout).streams;
+  assert.equal(stream.codec_name,'h264');
+  assert.equal(others.length,0);
+  assert.equal(Number(stream.duration),1);
+});

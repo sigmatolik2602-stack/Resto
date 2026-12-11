@@ -3,3 +3,7 @@ __pycache__/
 
 # Local camera footage
 *.mp4
+
+/data/
+
+/node_modules/
