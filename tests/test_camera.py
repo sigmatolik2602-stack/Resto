@@ -25,7 +25,9 @@ class CaptureTests(unittest.TestCase):
         subprocess.run(
             [
                 "ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
-                "testsrc2=size=160x120:rate=25", "-t", "1", "-c:v", "mpeg2video",
+                "testsrc2=size=160x120:rate=25", "-f", "lavfi", "-i",
+                "sine=frequency=440:sample_rate=48000", "-t", "1",
+                "-c:v", "mpeg2video", "-c:a", "mp2",
                 str(self.video),
             ],
             check=True,
