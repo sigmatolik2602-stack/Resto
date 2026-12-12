@@ -40,6 +40,12 @@
           <article class="panel">
             <div class="panel-head"><h2>Просмотр видео</h2><span id="media-state" class="pill">Нет источника</span></div>
             <div class="player"><video id="player" controls muted playsinline hidden></video><canvas id="overlay" hidden></canvas><div id="video-empty"><span class="lens">◉</span><strong>Выберите источник</strong><p>Откройте видеофайл или запишите клип с камеры.</p></div></div>
+            <fieldset id="vision-layers" class="vision-layers" hidden>
+              <legend>Рамки на кадре</legend>
+              <label><input type="checkbox" data-layer="tables" checked> Столы</label>
+              <label><input type="checkbox" data-layer="seats" checked> Посадочные места</label>
+              <label><input type="checkbox" data-layer="people" checked> Люди</label>
+            </fieldset>
             <div class="media-footer"><span id="media-title">—</span><button id="analyze" disabled>Анализ кадра</button><a id="save-clip" download="resto-test.mp4" hidden>Скачать MP4 ↓</a></div>
           </article>
           <article class="panel source">

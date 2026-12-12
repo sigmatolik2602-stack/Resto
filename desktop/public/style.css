@@ -37,3 +37,6 @@ dialog{border:1px solid var(--edge);border-radius:14px;color:var(--text);backgro
 
 .report-filters{grid-template-columns:1fr 1fr 1fr auto auto;align-items:end}
 @media(max-width:810px){.report-filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.vision-layers{margin:10px 16px 0;padding:5px 10px 8px;border:1px solid var(--edge);border-radius:7px;display:flex;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:12px}
+.vision-layers input{accent-color:var(--accent);vertical-align:middle}

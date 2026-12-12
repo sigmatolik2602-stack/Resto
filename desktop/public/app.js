@@ -1,3 +1,5 @@
+import { modelName, modelSize } from './model.js';
+
 const $ = id => document.getElementById(id);
 const editor = $('editor');
 let submitEdit;
@@ -251,22 +253,60 @@ api('state').then(render).catch(error=>errorText('alert',error.message));
 
 const video = $('player');
 const overlay = $('overlay');
+const layers = $('vision-layers');
+let currentAnalysis;
 let frameGeneration = 0;
 function clearOverlay() {
   frameGeneration++;
   overlay.hidden = true;
+  currentAnalysis = undefined;
+  layers.hidden = true;
 }
 for (const event of ['play','seeking','emptied']) video.addEventListener(event,clearOverlay);
 video.addEventListener('loadeddata',()=> { $('analyze').disabled = false; });
 for (const event of ['emptied','error']) video.addEventListener(event,()=> { $('analyze').disabled = true; });
 new ResizeObserver(clearOverlay).observe(video);
 
+function drawAnalysis() {
+  if (!currentAnalysis) return;
+  const {detections,width,height} = currentAnalysis;
+  overlay.width = video.clientWidth;
+  overlay.height = video.clientHeight;
+  const scale = Math.min(overlay.width/width,overlay.height/height);
+  const left = (overlay.width-width*scale)/2;
+  const top = (overlay.height-height*scale)/2;
+  const drawing = overlay.getContext('2d');
+  const colors = {Человек:'#f4c878',Стол:'#82bdff'};
+  const visible = new Set([...layers.querySelectorAll('input:checked')].map(input=>input.dataset.layer));
+  drawing.font = '13px system-ui';
+  drawing.lineWidth = 2;
+  for (const box of detections) {
+    const layer = {Человек:'people',Стол:'tables'}[box.category] ?? 'seats';
+    if (!visible.has(layer)) continue;
+    const x = left+Math.max(0,box.left)*scale;
+    const y = top+Math.max(0,box.top)*scale;
+    const right = left+Math.min(width,box.right)*scale;
+    const bottom = top+Math.min(height,box.bottom)*scale;
+    if (right<=x || bottom<=y) continue;
+    const title = `${box.category} ${Math.round(box.score*100)}%`;
+    const color = colors[box.category] ?? '#78e0b3';
+    drawing.strokeStyle = color;
+    drawing.strokeRect(x,y,right-x,bottom-y);
+    drawing.fillStyle = color;
+    drawing.fillRect(x,y,drawing.measureText(title).width+8,19);
+    drawing.fillStyle = '#111b20';
+    drawing.fillText(title,x+4,y+14);
+  }
+  overlay.hidden = false;
+}
+layers.addEventListener('change',drawAnalysis);
+
 $('analyze').addEventListener('click',async ()=>{
   if (video.readyState < 2) return;
   video.pause();
   clearOverlay();
   const generation = frameGeneration;
-  const size = 416;
+  const size = modelSize;
   const ratio = size/Math.max(video.videoWidth,video.videoHeight);
   const width = Math.floor(video.videoWidth*ratio);
   const height = Math.floor(video.videoHeight*ratio);
@@ -289,31 +329,10 @@ $('analyze').addEventListener('click',async ()=>{
       $('capture-status').textContent = 'Кадр изменился. Запустите анализ снова.';
       return;
     }
-    overlay.width = video.clientWidth;
-    overlay.height = video.clientHeight;
-    const scale = Math.min(overlay.width/width,overlay.height/height);
-    const left = (overlay.width-width*scale)/2;
-    const top = (overlay.height-height*scale)/2;
-    const drawing = overlay.getContext('2d');
-    drawing.font = '13px system-ui';
-    drawing.lineWidth = 2;
-    for (const box of detections) {
-      const x = left+Math.max(0,box.left)*scale;
-      const y = top+Math.max(0,box.top)*scale;
-      const right = left+Math.min(width,box.right)*scale;
-      const bottom = top+Math.min(height,box.bottom)*scale;
-      if (right<=x || bottom<=y) continue;
-      const title = `${box.category} ${Math.round(box.score*100)}%`;
-      const color = box.category==='Человек' ? '#f4c878' : '#78e0b3';
-      drawing.strokeStyle = color;
-      drawing.strokeRect(x,y,right-x,bottom-y);
-      drawing.fillStyle = color;
-      drawing.fillRect(x,y,drawing.measureText(title).width+8,19);
-      drawing.fillStyle = '#111b20';
-      drawing.fillText(title,x+4,y+14);
-    }
-    overlay.hidden = false;
-    $('capture-status').textContent = `YOLOX Nano · объектов: ${detections.length} · инференс: ${inferenceMs} мс.`;
+    currentAnalysis = {detections,width,height};
+    layers.hidden = false;
+    drawAnalysis();
+    $('capture-status').textContent = `${modelName} · объектов: ${detections.length} · инференс: ${inferenceMs} мс.`;
   } catch (error) {
     $('capture-status').textContent = error.message;
   } finally {

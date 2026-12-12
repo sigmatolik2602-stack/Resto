@@ -7,3 +7,7 @@ __pycache__/
 /data/
 
 /node_modules/
+
+/android/build/
+*.jks
+*.keystore

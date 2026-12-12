@@ -1,7 +1,8 @@
 import { InferenceSession, Tensor } from 'onnxruntime-node';
 
-export const size = 416;
-const pixels = size * size;
+import { modelName, modelSize } from './public/model.js';
+
+export const size = modelSize;
 const labels = new Map([[0,'Человек'],[13,'Скамья'],[56,'Стул'],[57,'Диван'],[60,'Стол']]);
 const confidence = 0.30;
 
@@ -12,7 +13,7 @@ function overlap(a,b) {
   return intersection / (area(a)+area(b)-intersection);
 }
 
-function decode(output) {
+function decode(output, size) {
   const candidates = [];
   let offset = 0;
   for (const stride of [8,16,32]) {
@@ -31,6 +32,7 @@ function decode(output) {
       }
     }
   }
+  if (offset !== output.length) throw new Error('Неожиданная структура выхода YOLOX.');
   candidates.sort((a,b)=>b.score-a.score);
   const detections = [];
   for (const item of candidates) {
@@ -39,10 +41,12 @@ function decode(output) {
   return detections;
 }
 
-export function createVision(model) {
+export function createVision(model, inputSize = size) {
+  const pixels = inputSize * inputSize;
   let session;
   let busy = false;
   return async function detect(frame) {
+    if (frame.length !== pixels * 4) throw new Error('Некорректный размер кадра.');
     if (busy) throw new Error('Анализ уже выполняется.');
     busy = true;
     try {
@@ -50,7 +54,7 @@ export function createVision(model) {
         try {
           session = await InferenceSession.create(model,{intraOpNumThreads:2,executionProviders:['cpu']});
         } catch {
-          throw new Error('Модель YOLOX Nano недоступна. Выполните npm run model:download.');
+          throw new Error(`Модель ${modelName} недоступна. Выполните npm run model:download.`);
         }
       }
       const bgr = new Float32Array(pixels*3);
@@ -59,10 +63,10 @@ export function createVision(model) {
         bgr[pixels+i]=frame[4*i+1];
         bgr[pixels*2+i]=frame[4*i];
       }
-      const tensor = new Tensor('float32',bgr,[1,3,size,size]);
+      const tensor = new Tensor('float32',bgr,[1,3,inputSize,inputSize]);
       const started = performance.now();
       const output = await session.run({images:tensor});
-      return {detections:decode(output.output.data), inferenceMs:Math.round(performance.now()-started)};
+      return {detections:decode(output.output.data,inputSize), inferenceMs:Math.round(performance.now()-started)};
     } finally {
       busy = false;
     }

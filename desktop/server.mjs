@@ -7,8 +7,9 @@ import { pathToFileURL } from 'node:url';
 import { openStore, now, rows, visitReport } from './store.mjs';
 import { record } from './camera.mjs';
 import { createVision, size } from './vision.mjs';
+import { modelFile } from './public/model.js';
 
-const assets = {'/':['index.html','text/html'], '/app.js':['app.js','text/javascript'], '/style.css':['style.css','text/css']};
+const assets = {'/':['index.html','text/html'], '/app.js':['app.js','text/javascript'], '/model.js':['model.js','text/javascript'], '/style.css':['style.css','text/css']};
 
 function json(res, status, payload) {
   res.writeHead(status, {'Content-Type':'application/json; charset=utf-8'});
@@ -70,7 +71,7 @@ function mutate(db, path, data) {
 export function createApp(databasePath) {
   const db = openStore(databasePath);
   let recording = false;
-  const detect = createVision(resolve(dirname(databasePath),'yolox_nano.onnx'));
+  const detect = createVision(resolve(dirname(databasePath),modelFile));
   const server = createServer(async (req,res) => {
     const allowed = /^127\.0\.0\.1(?::\d+)?$/;
     if (!allowed.test(req.headers.host ?? '') ||

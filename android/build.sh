@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+
+: "${ANDROID_JAR:?Set ANDROID_JAR to the Android API 35 android.jar}"
+: "${ANDROID_TOOLS:?Set ANDROID_TOOLS to the Android Build-Tools 35.0.0 directory}"
+: "${RESTO_ANDROID_KEYSTORE:?Set RESTO_ANDROID_KEYSTORE to a signing keystore path}"
+: "${RESTO_ANDROID_ALIAS:?Set RESTO_ANDROID_ALIAS to the signing key alias}"
+: "${RESTO_ANDROID_STORE_PASS:?Set the keystore password as an environment variable}"
+: "${RESTO_ANDROID_KEY_PASS:?Set the signing key password as an environment variable}"
+
+mkdir -p build
+build=$(mktemp -d "$PWD/build/work.XXXXXXXX")
+trap 'rm -rf "$build"' EXIT
+mkdir -p "$build/generated" "$build/classes" "$build/dex"
+
+"$ANDROID_TOOLS/aapt2" compile --dir app/src/main/res -o "$build/res.zip"
+"$ANDROID_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest app/src/main/AndroidManifest.xml \
+  --java "$build/generated" -o "$build/unsigned.apk" "$build/res.zip"
+
+find app/src/main/java "$build/generated" -name '*.java' -print > "$build/sources"
+javac --release 8 -encoding UTF-8 -classpath "$ANDROID_JAR" -d "$build/classes" @"$build/sources"
+jar --create --file "$build/classes.jar" -C "$build/classes" .
+"$ANDROID_TOOLS/d8" --min-api 26 --lib "$ANDROID_JAR" --output "$build/dex" "$build/classes.jar"
+zip -q -j "$build/unsigned.apk" "$build/dex/classes.dex"
+"$ANDROID_TOOLS/zipalign" -f 4 "$build/unsigned.apk" "$build/aligned.apk"
+"$ANDROID_TOOLS/apksigner" sign --ks "$RESTO_ANDROID_KEYSTORE" --ks-key-alias "$RESTO_ANDROID_ALIAS" \
+  --ks-pass env:RESTO_ANDROID_STORE_PASS --key-pass env:RESTO_ANDROID_KEY_PASS \
+  --v4-signing-enabled false --out "$build/resto-staff.apk" "$build/aligned.apk"
+"$ANDROID_TOOLS/apksigner" verify "$build/resto-staff.apk"
+mv "$build/resto-staff.apk" build/resto-staff.apk
+echo 'APK: android/build/resto-staff.apk'

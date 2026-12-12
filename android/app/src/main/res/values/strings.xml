@@ -1,0 +1,25 @@
+<resources>
+    <string name="app_name">RESTO</string>
+    <string name="connection_setup">Подключение к ресторану</string>
+    <string name="server_url">https://resto.example:3443</string>
+    <string name="device_token">Токен устройства</string>
+    <string name="connect">Подключиться</string>
+    <string name="disconnect">Отключить устройство</string>
+    <string name="tables">Столики</string>
+    <string name="refresh">Обновить</string>
+    <string name="online">На связи</string>
+    <string name="offline">Нет связи. Данные могут быть устаревшими.</string>
+    <string name="access_revoked">Доступ недействителен. Получите новый токен.</string>
+    <string name="setup_failed">Подключение не удалось. Проверьте адрес, сертификат и токен.</string>
+    <string name="occupied">Занят · гостей %1$d</string>
+    <string name="free">Свободен</string>
+    <string name="paid">Оплата подтверждена</string>
+    <string name="unpaid">Оплата не подтверждена</string>
+    <string name="payment_pending">Подтверждение в очереди</string>
+    <string name="payment_action">Оплатили</string>
+    <string name="no_tables">Столики ещё не добавлены.</string>
+    <string name="payment_rejected">Сервер отклонил подтверждение. Проверьте текущее посещение.</string>
+    <string name="disconnect_title">Убрать подключение?</string>
+    <string name="disconnect_note">Локальные данные и ожидающие подтверждения будут удалены с телефона.</string>
+    <string name="saving_failed">Не удалось сохранить данные на телефоне.</string>
+</resources>
