@@ -244,7 +244,7 @@ export function createApp(databasePath,{camera} = {}) {
         db.prepare('DELETE FROM table_zones WHERE table_id=?').run(positive(tableId,Number.MAX_SAFE_INTEGER));
         json(res,200,rows(db));
       } else if (req.method === 'GET' && path === '/api/camera/live') {
-        const since = query.get('after');
+        const since = query.get('metadata')==='1' ? false : query.get('after');
         json(res,200,{...(live?.snapshot(since) ?? {status:'stopped'}),cameras:cameras.list()});
       } else if (req.method === 'POST' && path === '/api/camera/live') {
         const id = cameras.start(await body(req));
