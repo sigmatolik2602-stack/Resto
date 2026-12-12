@@ -5,7 +5,7 @@
 | Запрос | Назначение | Ответ 200 |
 |---|---|---|
 | `GET /v1/session` | Проверка токена | `deviceId`, `staffId`, `role`, `canPay` |
-| `GET /v1/tables` | Текущие столики и посещения | `canPay` и массив `tables` с полями `id`, `number`, `hall`, `capacity`, `guests`, `visitId` (может быть null), `paid` (0 или 1) |
+| `GET /v1/tables` | Текущие столики и посещения | `canPay` и массив `tables` с полями `id`, `number`, `hall`, `capacity`, `guests`, `visitId` (может быть null), `paid` (0 или 1), `waiterName` (может быть null) |
 | `POST /v1/payments` | Подтверждение оплаты | `paymentId`, `confirmedAt` в UTC |
 
 Для подтверждения передайте `Content-Type: application/json` и тело:

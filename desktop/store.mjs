@@ -10,6 +10,30 @@ export function openStore(path) {
       id INTEGER PRIMARY KEY, number TEXT NOT NULL, hall TEXT NOT NULL,
       capacity INTEGER NOT NULL CHECK(capacity > 0), UNIQUE(hall,number)
     );
+    CREATE TABLE IF NOT EXISTS staff (
+      id INTEGER PRIMARY KEY, name TEXT NOT NULL, phone TEXT NOT NULL,
+      role TEXT NOT NULL CHECK(role IN ('waiter','manager','admin','owner')),
+      available INTEGER NOT NULL CHECK(available IN (0,1))
+    );
+    CREATE TABLE IF NOT EXISTS staff_shifts (
+      id INTEGER PRIMARY KEY, staff_id INTEGER NOT NULL REFERENCES staff(id),
+      started_at TEXT NOT NULL, ended_at TEXT
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS one_active_shift ON staff_shifts(staff_id) WHERE ended_at IS NULL;
+    CREATE TABLE IF NOT EXISTS staff_assignments (
+      table_id INTEGER PRIMARY KEY REFERENCES tables(id) ON DELETE CASCADE,
+      staff_id INTEGER NOT NULL REFERENCES staff(id)
+    );
+    CREATE TABLE IF NOT EXISTS staffing_settings (
+      id INTEGER PRIMARY KEY CHECK(id=1), guests_per_waiter INTEGER NOT NULL CHECK(guests_per_waiter BETWEEN 1 AND 500)
+    );
+    INSERT OR IGNORE INTO staffing_settings VALUES (1, 15);
+    CREATE TABLE IF NOT EXISTS table_zones (
+      table_id INTEGER PRIMARY KEY REFERENCES tables(id) ON DELETE CASCADE,
+      camera_key TEXT NOT NULL, left REAL NOT NULL, top REAL NOT NULL,
+      right REAL NOT NULL, bottom REAL NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS table_zones_by_camera ON table_zones(camera_key);
     CREATE TABLE IF NOT EXISTS visits (
       id INTEGER PRIMARY KEY, table_id INTEGER NOT NULL REFERENCES tables(id),
       guests INTEGER NOT NULL CHECK(guests > 0), started_at TEXT NOT NULL, ended_at TEXT
@@ -20,6 +44,16 @@ export function openStore(path) {
       confirmed_at TEXT NOT NULL, amount_minor INTEGER, corrected_at TEXT, reason TEXT
     );
     CREATE UNIQUE INDEX IF NOT EXISTS one_confirmation ON payments(visit_id) WHERE corrected_at IS NULL;
+    CREATE TABLE IF NOT EXISTS mobile_devices (
+      id TEXT PRIMARY KEY, staff_id TEXT NOT NULL,
+      role TEXT NOT NULL CHECK(role IN ('waiter','manager','admin','owner')),
+      token_hash TEXT NOT NULL UNIQUE, revoked_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS mobile_payment_operations (
+      device_id TEXT NOT NULL REFERENCES mobile_devices(id), operation_id TEXT NOT NULL,
+      visit_id INTEGER NOT NULL REFERENCES visits(id), table_id INTEGER NOT NULL REFERENCES tables(id),
+      payment_id INTEGER NOT NULL REFERENCES payments(id), PRIMARY KEY(device_id,operation_id)
+    );
   `);
   return db;
 }
@@ -27,16 +61,18 @@ export function openStore(path) {
 export const now = () => new Date().toISOString();
 
 export function rows(db) {
-  const tables = db.prepare(`SELECT t.*,v.id AS visit_id,v.guests,v.started_at,p.id AS payment_id
+  const tables = db.prepare(`SELECT t.*,v.id AS visit_id,v.guests,v.started_at,p.id AS payment_id,s.name AS waiter_name,s.id AS waiter_id
     FROM tables t LEFT JOIN visits v ON v.table_id=t.id AND v.ended_at IS NULL
     LEFT JOIN payments p ON p.visit_id=v.id AND p.corrected_at IS NULL
+    LEFT JOIN staff_assignments a ON a.table_id=t.id LEFT JOIN staff s ON s.id=a.staff_id
     ORDER BY t.hall,t.number COLLATE NOCASE`).all();
   const visits = db.prepare(`SELECT v.*,t.number,t.hall,p.id AS payment_id
     FROM visits v JOIN tables t ON t.id=v.table_id
     LEFT JOIN payments p ON p.visit_id=v.id AND p.corrected_at IS NULL
     ORDER BY v.id DESC LIMIT 100`).all();
-  const payments = db.prepare(`SELECT p.*,v.table_id,t.number,t.hall FROM payments p
+  const payments = db.prepare(`SELECT p.*,v.table_id,t.number,t.hall,d.staff_id AS confirmed_by FROM payments p
     JOIN visits v ON v.id=p.visit_id JOIN tables t ON t.id=v.table_id
+    LEFT JOIN mobile_payment_operations o ON o.payment_id=p.id LEFT JOIN mobile_devices d ON d.id=o.device_id
     ORDER BY p.id DESC LIMIT 100`).all();
   const summary = db.prepare(`SELECT
     (SELECT COUNT(*) FROM visits WHERE ended_at IS NOT NULL) AS completed,

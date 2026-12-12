@@ -40,3 +40,10 @@ dialog{border:1px solid var(--edge);border-radius:14px;color:var(--text);backgro
 
 .vision-layers{margin:10px 16px 0;padding:5px 10px 8px;border:1px solid var(--edge);border-radius:7px;display:flex;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:12px}
 .vision-layers input{accent-color:var(--accent);vertical-align:middle}
+
+#live-frame{display:block;width:min(100%,640px);height:auto;margin:10px auto 0;border-radius:8px}
+
+#floor-canvas{display:block;width:min(100%,560px);height:auto;margin:auto;background:#111a24;border-radius:10px;border:1px solid var(--edge)}
+#floor-list .record{align-items:flex-start}
+
+.staff-panel{margin-top:14px}

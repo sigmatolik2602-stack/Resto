@@ -6,6 +6,7 @@ import { request } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { rows } from './store.mjs';
 import { createMobileGateway, openMobileStore, tokenHash } from './mobile.mjs';
 
 test('HTTPS gateway authorizes devices and never carries a payment over to another visit',async t=>{
@@ -61,6 +62,7 @@ test('HTTPS gateway authorizes devices and never carries a payment over to anoth
   assert.equal(paid.status,200);
   assert.deepEqual(await call('/v1/payments',token,operation),paid);
   assert.equal((await call('/v1/tables',token)).tables[0].paid,1);
+  assert.equal(rows(db).payments[0].confirmed_by,'staff');
 
   db.exec(`UPDATE visits SET ended_at='2026-01-01T00:10:00Z' WHERE id=1;
            INSERT INTO visits(id,table_id,guests,started_at) VALUES (2,1,3,'2026-01-01T00:25:00Z');`);

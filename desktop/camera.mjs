@@ -3,14 +3,10 @@ import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
-export async function record({source, kind, seconds}, signal) {
+export function cameraInput({source, kind}) {
   if (typeof source !== 'string' || !source.trim() || source.length > 2048 || source.includes('\0')) {
     throw new Error('Укажите адрес потока или имя устройства.');
   }
-  if (!Number.isInteger(seconds) || seconds < 1 || seconds > 60) {
-    throw new Error('Длительность должна быть от 1 до 60 секунд.');
-  }
-
   let input;
   if (kind === 'usb') {
     if (process.platform === 'win32') input = ['-f','dshow','-i',`video=${source}`];
@@ -29,6 +25,15 @@ export async function record({source, kind, seconds}, signal) {
     ];
   } else {
     throw new Error('Неизвестный тип источника.');
+  }
+
+  return input;
+}
+
+export async function record({source, kind, seconds}, signal) {
+  const input = cameraInput({source, kind});
+  if (!Number.isInteger(seconds) || seconds < 1 || seconds > 60) {
+    throw new Error('Длительность должна быть от 1 до 60 секунд.');
   }
 
   const directory = await mkdtemp(join(tmpdir(), 'resto-'));

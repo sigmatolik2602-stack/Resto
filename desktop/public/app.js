@@ -46,8 +46,20 @@ function navigate() {
 
 function openEditor(title, fields, submit) {
   $('editor-title').textContent = title;
-  $('fields').replaceChildren(...fields.map(({name,label,value,type,min,max,step,optional})=>{
+  $('fields').replaceChildren(...fields.map(({name,label,value,type,min,max,step,optional,options})=>{
     const wrapper = el('label',label);
+    if (options) {
+      const select = el('select');
+      select.name = name;
+      for (const [key,title] of options) {
+        const option = el('option',title);
+        option.value = key;
+        select.append(option);
+      }
+      select.value = value ?? options[0][0];
+      wrapper.append(select);
+      return wrapper;
+    }
     const input = el('input');
     Object.assign(input,{name,type:type ?? 'text',value:value ?? '',required:!optional});
     if (type === 'number') Object.assign(input,{min,max,step:step ?? 1});
@@ -106,7 +118,7 @@ function pay(visitId) {
 }
 
 function tableRow(table) {
-  const actions = [button('Изменить',()=>editTable(table))];
+  const actions = [button('Изменить',()=>editTable(table)),button('Назначить официанта',()=>assignWaiter(table))];
   if (table.visit_id) {
     if (!table.payment_id) actions.push(button('Оплатили',()=>pay(table.visit_id)));
     actions.push(button('Завершить',()=>{
@@ -121,7 +133,7 @@ function tableRow(table) {
   }
   const paid = table.payment_id ? 'оплата подтверждена' : 'оплата не подтверждена';
   const status = table.visit_id ? `гостей: ${table.guests} · ${paid}` : 'свободен';
-  return row(`Столик ${table.number}`,`${table.hall} · мест: ${table.capacity} · ${status}`,actions);
+  return row(`Столик ${table.number}`,`${table.hall} · мест: ${table.capacity} · ${status}${table.waiter_name ? ' · '+table.waiter_name : ''}`,actions);
 }
 
 const time = value=>new Date(value).toLocaleString('ru-RU');
@@ -172,7 +184,7 @@ function render({tables,visits,payments,summary}) {
   list('payment-list',payments,'Подтверждений пока нет.',payment=>{
     const detail = payment.corrected_at ? `Отменено ${time(payment.corrected_at)} · ${payment.reason}` :
       payment.amount_minor === null ? 'Сумма не указана' : money(payment.amount_minor);
-    return row(`${payment.hall} · столик ${payment.number}`,`${time(payment.confirmed_at)} · ${detail}`,
+    return row(`${payment.hall} · столик ${payment.number}`,`${time(payment.confirmed_at)} · ${detail}${payment.confirmed_by ? ' · сотрудник ' + payment.confirmed_by : ' · Desktop'}`,
       payment.corrected_at ? [] : [button('Исправить',()=>{
         openEditor('Отменить подтверждение', [{name:'reason',label:'Причина исправления'}],
           data=>api('payments/correct',{paymentId:payment.id,reason:data.reason}));
@@ -400,3 +412,232 @@ $('report-download').onclick = ()=>{
   download.click();
   setTimeout(()=>URL.revokeObjectURL(url),30000);
 };
+
+const liveCanvas = $('live-frame');
+let liveSnapshot;
+
+function drawLive() {
+  if (!liveSnapshot) return;
+  const {rgba,detections} = liveSnapshot;
+  const context = liveCanvas.getContext('2d');
+  const pixels = Uint8ClampedArray.from(atob(rgba),char=>char.charCodeAt(0));
+  context.putImageData(new ImageData(pixels,modelSize,modelSize),0,0);
+  if (!$('live-overlay').checked) return;
+  context.font = '13px system-ui';
+  context.lineWidth = 2;
+  for (const box of detections) {
+    context.strokeStyle = box.category==='Человек' ? '#f4c878' : '#78e0b3';
+    context.strokeRect(box.left,box.top,box.right-box.left,box.bottom-box.top);
+    context.fillStyle = context.strokeStyle;
+    context.fillText(box.category,Math.max(0,box.left),Math.max(14,box.top));
+  }
+}
+
+function showLive(snapshot) {
+  const names = {stopped:'Остановлен',connecting:'Подключение…',reconnecting:'Камера недоступна. Переподключение…',
+    'analysis-error':'Ошибка анализа кадра',live:'Анализ идёт'};
+  $('live-status').textContent = snapshot.status==='live' ?
+    `${names.live} · ${new Date(snapshot.capturedAt).toLocaleTimeString('ru-RU')}` : names[snapshot.status];
+  if (snapshot.status!=='live') {
+    liveSnapshot = undefined;
+    liveCanvas.hidden = true;
+  } else if (snapshot.rgba) {
+    liveSnapshot = snapshot;
+    liveCanvas.hidden = false;
+    drawLive();
+  }
+}
+
+liveCanvas.width = liveCanvas.height = modelSize;
+$('live-overlay').onchange = drawLive;
+let liveCommand = false;
+let liveRevision = 0;
+
+async function controlLive(method,data) {
+  if (liveCommand) return;
+  liveCommand = true;
+  liveRevision++;
+  errorText('alert');
+  try {
+    const response = await fetch('/api/camera/live',{
+      method, headers:data ? {'Content-Type':'application/json'} : {}, body:JSON.stringify(data),
+    });
+    const snapshot = await response.json();
+    if (!response.ok) throw new Error(snapshot.error);
+    showLive(snapshot);
+  } catch (error) {
+    errorText('alert',error.message);
+  } finally {
+    liveCommand = false;
+  }
+}
+
+$('live-start').onclick = ()=>{
+  const form = $('capture');
+  if (!form.elements.source.reportValidity()) return;
+  controlLive('POST',{source:form.elements.source.value,kind:form.elements.kind.value});
+};
+$('live-stop').onclick = ()=>controlLive('DELETE');
+
+async function pollLive() {
+  if (!liveCommand && !$('camera').hidden && !document.hidden) {
+    const revision = liveRevision;
+    try {
+      const snapshot = await api('camera/live?after='+(liveSnapshot?.frameId ?? ''));
+      if (revision===liveRevision) showLive(snapshot);
+    } catch {
+      if (revision!==liveRevision) { setTimeout(pollLive,1100); return; }
+      $('live-status').textContent = 'Связь с RESTO потеряна';
+      liveSnapshot = undefined;
+      liveCanvas.hidden = true;
+    }
+  }
+  setTimeout(pollLive,1100);
+}
+pollLive();
+
+const floorCanvas = $('floor-canvas');
+let floorRevision = 0;
+
+function drawFloor({proposals,zones,status}) {
+  const context = floorCanvas.getContext('2d');
+  const size = floorCanvas.width;
+  context.clearRect(0,0,size,size);
+  context.strokeStyle = '#293646';
+  context.lineWidth = 1;
+  for (let point=0;point<size;point+=40) {
+    context.beginPath();
+    context.moveTo(point,0);
+    context.lineTo(point,size);
+    context.moveTo(0,point);
+    context.lineTo(size,point);
+    context.stroke();
+  }
+  context.font = 'bold 16px system-ui';
+  for (const [boxes,pending] of [[zones,false],[proposals,true]]) {
+    for (const [index,box] of boxes.entries()) {
+      const x = box.left*size;
+      const y = box.top*size;
+      const width = (box.right-box.left)*size;
+      const height = (box.bottom-box.top)*size;
+      context.fillStyle = pending ? '#263b55' : '#235246';
+      context.fillRect(x,y,width,height);
+      context.strokeStyle = pending ? '#82bdff' : '#78e0b3';
+      context.lineWidth = 2;
+      context.setLineDash(pending ? [5,4] : []);
+      context.strokeRect(x,y,width,height);
+      context.fillStyle = '#eff4f7';
+      context.fillText(pending ? `+${index+1}` : box.number,x+4,y+17,Math.max(1,width-8));
+    }
+  }
+  context.setLineDash([]);
+  $('floor-state').textContent = status==='live' ? `Найдено новых зон: ${proposals.length}` : 'Нет свежих наблюдений';
+  const target = $('floor-list');
+  target.replaceChildren();
+  for (const zone of zones) {
+    target.append(row(`${zone.hall} · столик ${zone.number}`,`Мест: ${zone.capacity}`,[
+      button('Отвязать',async ()=>{
+        try {
+          await api('floor/unlink',{tableId:zone.table_id});
+          floorRevision++;
+          await refreshFloor();
+        } catch (error) { errorText('alert',error.message); }
+      }),
+    ]));
+  }
+  for (const [index,box] of proposals.entries()) {
+    target.append(row(`Зона +${index+1}`,box.estimatedSeats ?
+      `Замечено стульев рядом: ${box.estimatedSeats}` : 'Число мест не определено',[
+      button('Подтвердить',()=>openEditor('Подтвердить зону столика',[
+        {name:'number',label:'Номер столика'},
+        {name:'hall',label:'Зал'},
+        {name:'capacity',label:'Вместимость нового столика',type:'number',min:1,max:200,value:box.estimatedSeats || undefined},
+      ],async data=>{
+        const result = await api('floor',{...data,proposalId:box.id,capacity:Number(data.capacity)});
+        floorRevision++;
+        await refreshFloor();
+        return result;
+      })),
+    ]));
+  }
+  if (!target.children.length) target.append(el('p','Зоны появятся, когда камера несколько раз увидит одни и те же столики.','empty'));
+}
+
+async function refreshFloor() {
+  const revision = floorRevision;
+  try {
+    const data = await api('floor');
+    if (revision===floorRevision) drawFloor(data);
+  } catch (error) { errorText('alert',error.message); }
+}
+
+async function pollFloor() {
+  if (!$('floor').hidden && !document.hidden && !editor.open) await refreshFloor();
+  setTimeout(pollFloor,1500);
+}
+pollFloor();
+
+const staffRoles = [['waiter','Официант'],['manager','Менеджер'],['admin','Администратор'],['owner','Владелец']];
+
+async function staffUpdate(path,data) {
+  const state = await api(path,data);
+  if (!$('staff').hidden) await refreshStaff();
+  return state;
+}
+
+function editStaff(person) {
+  openEditor(person ? 'Изменить сотрудника' : 'Добавить сотрудника',[
+    {name:'name',label:'Имя',value:person?.name},
+    {name:'phone',label:'Телефон',type:'tel',value:person?.phone,optional:true},
+    {name:'role',label:'Роль',options:staffRoles,value:person?.role},
+    {name:'available',label:'Доступность для дополнительной смены',options:[['0','Недоступен'],['1','Доступен']],
+      value:String(person?.available ?? 0)},
+  ],data=>staffUpdate('staff',{...data,id:person?.id,available:data.available==='1'}));
+}
+
+$('add-staff').onclick = ()=>editStaff();
+
+async function assignWaiter(table) {
+  try {
+    const {staff} = await api('staff');
+    const options = [['','Без назначения'],...staff.filter(person=>person.role==='waiter')
+      .map(person=>[String(person.id),person.name])];
+    openEditor(`Назначение на столик ${table.number}`,[{name:'staffId',label:'Официант',options,
+      value:table.waiter_id ? String(table.waiter_id) : ''}],
+      data=>staffUpdate('staff/assign',{tableId:table.id,staffId:data.staffId ? Number(data.staffId) : null}));
+  } catch (error) { errorText('alert',error.message); }
+}
+
+async function refreshStaff() {
+  try {
+    const {staff,history,workload} = await api('staff');
+    const metrics = [['Гостей за столиками',workload.guests],['Официантов на смене',workload.onShift],
+      ['Нужно официантов',workload.recommended],['Дополнительная потребность',workload.shortage]];
+    $('staff-metrics').replaceChildren(...metrics.map(([title,value])=>{
+      const card = el('article');
+      card.append(el('span',title),el('strong',value));
+      return card;
+    }));
+    $('staff-available').textContent = `Норматив: ${workload.ratio} гостей на официанта. `+
+      `Доступны вне смены: ${workload.available.map(person=>person.name).join(', ') || 'никого'}.`;
+    $('staff-policy').onclick = ()=>openEditor('Норматив нагрузки',[
+      {name:'ratio',label:'Максимум гостей на официанта',type:'number',min:1,max:500,value:workload.ratio},
+    ],data=>staffUpdate('staff/workload',{ratio:Number(data.ratio)}));
+    list('staff-list',staff,'Сотрудников пока нет.',person=>{
+      const role = staffRoles.find(([code])=>code===person.role)[1];
+      const status = person.shift_id ? 'на смене' : person.available ? 'доступен для смены' : 'вне смены';
+      return row(person.name,`${role} · ${status} · столиков: ${person.assigned}${person.phone?' · '+person.phone:''}`,[
+        button('Изменить',()=>editStaff(person)),
+        button(person.shift_id?'Завершить смену':'Начать смену',()=>{
+          openEditor(person.shift_id?'Завершить смену?':'Начать смену?',[],
+            ()=>staffUpdate('staff/shift/'+(person.shift_id?'end':'start'),{staffId:person.id}));
+        }),
+      ]);
+    });
+    list('staff-shifts',history,'Смен пока нет.',shift=>row(shift.name,
+      `${time(shift.started_at)} → ${shift.ended_at ? time(shift.ended_at) : 'идёт'}`));
+  } catch (error) { errorText('alert',error.message); }
+}
+
+window.addEventListener('hashchange',()=>{ if (location.hash==='#staff') refreshStaff(); });
+if (location.hash==='#staff') refreshStaff();

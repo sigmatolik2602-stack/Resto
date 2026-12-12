@@ -11,12 +11,14 @@
   <aside class="sidebar">
     <div class="brand"><span class="brand-mark">R</span><div>RESTO<small>DESKTOP</small></div></div>
     <nav aria-label="Разделы">
-      <a href="#overview"><span>◫</span>Главная</a>
-      <a href="#camera"><span>◉</span>Камеры</a>
-      <a href="#tables"><span>▦</span>Столики</a>
-      <a href="#visits"><span>◷</span>Посещения</a>
-      <a href="#payments"><span>▤</span>Оплаты</a>
-      <a href="#reports"><span>▥</span>Отчёты</a>
+      <a href="#overview"><span aria-hidden="true">◫</span>Главная</a>
+      <a href="#camera"><span aria-hidden="true">◉</span>Камеры</a>
+      <a href="#floor"><span aria-hidden="true">⌗</span>Схема зала</a>
+      <a href="#tables"><span aria-hidden="true">▦</span>Столики</a>
+      <a href="#visits"><span aria-hidden="true">◷</span>Посещения</a>
+      <a href="#payments"><span aria-hidden="true">▤</span>Оплаты</a>
+      <a href="#staff"><span aria-hidden="true">♙</span>Сотрудники</a>
+      <a href="#reports"><span aria-hidden="true">▥</span>Отчёты</a>
     </nav>
     <div class="local"><i></i>Локальная система</div>
   </aside>
@@ -61,6 +63,30 @@
           </article>
         </div>
         <p id="capture-status" role="status"></p>
+        <article class="panel">
+          <div class="panel-head"><h2>Фоновый анализ камеры</h2><span id="live-status" role="status">Остановлен</span></div>
+          <div class="content">
+            <div class="actions">
+              <button id="live-start" class="primary">Запустить анализ источника</button>
+              <button id="live-stop">Остановить</button>
+            </div>
+            <label><input id="live-overlay" type="checkbox" checked> Показывать рамки</label>
+            <canvas id="live-frame" aria-label="Последний кадр камеры" hidden></canvas>
+          </div>
+        </article>
+      </section>
+      <section id="floor" class="page" hidden>
+        <header class="heading"><div><h1>Схема зала</h1><p>Вид с камеры. Проверьте найденные зоны перед добавлением.</p></div><a href="#camera" class="button">Открыть камеры</a></header>
+        <div class="camera-grid">
+          <article class="panel">
+            <div class="panel-head"><h2>Расположение столиков</h2><span id="floor-state" role="status"></span></div>
+            <div class="content"><canvas id="floor-canvas" width="640" height="640" aria-label="Схема столиков"></canvas></div>
+          </article>
+          <article class="panel">
+            <div class="panel-head"><h2>Столики на схеме</h2></div>
+            <div id="floor-list" class="content"></div>
+          </article>
+        </div>
       </section>
       <section id="tables" class="page" hidden>
         <header class="heading"><div><h1>Столики</h1><p>Номера, вместимость и текущие посещения</p></div><button class="primary" id="add-table">Добавить столик ＋</button></header>
@@ -73,6 +99,16 @@
       <section id="payments" class="page" hidden>
         <header class="heading"><div><h1>Оплаты</h1><p id="revenue"></p></div></header>
         <article class="panel"><div id="payment-list" class="content"></div></article>
+      </section>
+      <section id="staff" class="page" hidden>
+        <header class="heading"><div><h1>Сотрудники</h1><p>Смены, назначения и текущая нагрузка</p></div><button id="add-staff" class="primary">Добавить сотрудника</button></header>
+        <div class="metrics" id="staff-metrics"></div>
+        <article class="panel">
+          <div class="panel-head"><h2>Расчёт нагрузки</h2><button id="staff-policy">Изменить норматив</button></div>
+          <div class="content" id="staff-available"></div>
+        </article>
+        <article class="panel staff-panel"><div class="panel-head"><h2>Персонал</h2></div><div class="content" id="staff-list"></div></article>
+        <article class="panel staff-panel"><div class="panel-head"><h2>История смен</h2></div><div class="content" id="staff-shifts"></div></article>
       </section>
       <section id="reports" class="page" hidden>
         <header class="heading"><div><h1>Отчёты</h1><p>Посещения за выбранный период</p></div></header>

@@ -7,20 +7,7 @@ export const tokenHash = token => createHash('sha256').update(token).digest('hex
 export const validRole = role => roles.has(role);
 
 export function openMobileStore(path) {
-  const db = openStore(path);
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS mobile_devices (
-      id TEXT PRIMARY KEY, staff_id TEXT NOT NULL,
-      role TEXT NOT NULL CHECK(role IN ('waiter','manager','admin','owner')),
-      token_hash TEXT NOT NULL UNIQUE, revoked_at TEXT
-    );
-    CREATE TABLE IF NOT EXISTS mobile_payment_operations (
-      device_id TEXT NOT NULL REFERENCES mobile_devices(id), operation_id TEXT NOT NULL,
-      visit_id INTEGER NOT NULL REFERENCES visits(id), table_id INTEGER NOT NULL REFERENCES tables(id),
-      payment_id INTEGER NOT NULL REFERENCES payments(id), PRIMARY KEY(device_id,operation_id)
-    );
-  `);
-  return db;
+  return openStore(path);
 }
 
 function reply(res,status,payload) {
@@ -97,9 +84,10 @@ export function createMobileGateway(tls,databasePath) {
       }
       if (req.method==='GET' && req.url==='/v1/tables') {
         const tables = db.prepare(`SELECT t.id,t.number,t.hall,t.capacity,COALESCE(v.guests,0) AS guests,
-          v.id AS visitId,p.id IS NOT NULL AS paid
+          v.id AS visitId,p.id IS NOT NULL AS paid,s.name AS waiterName
           FROM tables t LEFT JOIN visits v ON v.table_id=t.id AND v.ended_at IS NULL
-          LEFT JOIN payments p ON p.visit_id=v.id AND p.corrected_at IS NULL ORDER BY t.hall,t.number`).all();
+          LEFT JOIN payments p ON p.visit_id=v.id AND p.corrected_at IS NULL
+          LEFT JOIN staff_assignments a ON a.table_id=t.id LEFT JOIN staff s ON s.id=a.staff_id ORDER BY t.hall,t.number`).all();
         return reply(res,200,{tables,canPay});
       }
       if (req.method==='POST' && req.url==='/v1/payments') {

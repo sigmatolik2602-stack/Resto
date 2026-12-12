@@ -76,3 +76,30 @@ test('HTTP capture returns readable H.264 MP4 without the input audio',async t=>
   assert.equal(others.length,0);
   assert.equal(Number(stream.duration),1);
 });
+
+test('staff assignments, shift history and a configurable workload use active visits',async t=>{
+  const url = await listen(createApp(':memory:'),t);
+  const send = async(path,data)=>{
+    const response = await post(url+'/api/'+path,data);
+    assert.equal(response.status,200);
+    return response.json();
+  };
+  const table = (await send('tables',{number:'7',hall:'Зал',capacity:20})).tables[0];
+  await send('visits/start',{tableId:table.id,guests:17});
+  await send('staff',{name:'Алексей',phone:'+998 71 200-00-00',role:'waiter',available:true});
+  const readStaff = async()=> (await fetch(url+'/api/staff')).json();
+  const {staff:[waiter]} = await readStaff();
+  await send('staff/workload',{ratio:10});
+  await send('staff/shift/start',{staffId:waiter.id});
+  const assigned = await send('staff/assign',{tableId:table.id,staffId:waiter.id});
+  assert.equal(assigned.tables[0].waiter_name,'Алексей');
+  let state = await readStaff();
+  assert.equal(state.workload.shortage,1);
+  assert.equal(state.staff[0].assigned,1);
+  assert.equal(state.workload.available.length,0);
+  await send('staff/shift/end',{staffId:waiter.id});
+  state = await readStaff();
+  assert.ok(state.history[0].ended_at);
+  assert.equal(state.workload.shortage,2);
+  assert.equal(state.workload.available.length,1);
+});
