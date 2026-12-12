@@ -1,5 +1,5 @@
 import { createServer } from 'node:https';
-import { inbox, answerVoice, endVoice, voiceIce, VoiceError } from './voice.mjs';
+import { acceptStaffingInvite, replyStaffingInvite, inbox, answerVoice, endVoice, voiceIce, VoiceError } from './voice.mjs';
 import { createHash } from 'node:crypto';
 import { now, openStore } from './store.mjs';
 
@@ -104,10 +104,12 @@ export function createMobileGateway(tls,databasePath) {
         const call=inbox(db,device);
         return reply(res,200,{call:call ? {...call,iceServers:voiceIce()} : null});
       }
-      if (req.method==='POST' && ['/v1/voice/answer','/v1/voice/end'].includes(req.url)) {
+      if (req.method==='POST' && ['/v1/voice/answer','/v1/voice/end','/v1/voice/invite/accept','/v1/voice/invite/reply'].includes(req.url)) {
         const data=await readPayload(req,16384);
         if (!Number.isSafeInteger(data?.id) || data.id<1) throw new Rejected(400,'Invalid call ID.');
         if (req.url.endsWith('/answer')) answerVoice(db,device,data.id,data.answer);
+        else if (req.url.endsWith('/accept')) acceptStaffingInvite(db,device,data.id);
+        else if (req.url.endsWith('/reply')) replyStaffingInvite(db,device,data);
         else endVoice(db,data.id,device);
         return reply(res,200,{ok:true});
       }

@@ -33,3 +33,28 @@ test('voice signaling isolates staff, handles a single answer, and clears SDP af
     assert.equal(inbox(db,otherA),null);
   } finally { db.close(); }
 });
+
+test('automatic staffing invites are delivered once, scoped to the employee, and save their response',async()=>{
+  const {dispatchStaffingInvite,acceptStaffingInvite,replyStaffingInvite}=await import('./voice.mjs');
+  const db=openStore(':memory:');
+  try {
+    db.exec(`UPDATE call_policy SET automatic=1;
+      INSERT INTO staff(id,name,phone,role,available) VALUES (1,'A','','waiter',1);
+      INSERT INTO mobile_devices(id,staff_id,role,token_hash) VALUES ('a','1','waiter','token');
+      INSERT INTO call_requests(staff_id,reason,status,created_at) VALUES (1,'staffing','queued','2026-12-01');`);
+    dispatchStaffingInvite(db);
+    const device={staff_id:'1',id:'a'};
+    const call=inbox(db,device);
+    assert.equal(call.staffing,1);
+    assert.equal(call.offer,null);
+    assert.equal(inbox(db,{staff_id:'2',id:'b'}),null);
+    assert.throws(()=>acceptStaffingInvite(db,{staff_id:'2',id:'b'},call.id));
+    acceptStaffingInvite(db,device,call.id);
+    assert.throws(()=>replyStaffingInvite(db,device,{id:call.id,reply:'yes',etaMinutes:241}));
+    replyStaffingInvite(db,device,{id:call.id,reply:'yes',etaMinutes:15});
+    assert.equal(voiceStatus(db,call.id).state,'ended');
+    assert.equal(db.prepare('SELECT eta_minutes FROM staffing_invites').get().eta_minutes,15);
+    dispatchStaffingInvite(db);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM voice_calls').get().n,1);
+  } finally { db.close(); }
+});

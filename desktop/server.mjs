@@ -9,9 +9,9 @@ import { record } from './camera.mjs';
 import { createVision, size } from './vision.mjs';
 import { staffAction, staffPayments, staffState } from './staff.mjs';
 import { callState, createStaffingPlanner, requestCall } from './call-queue.mjs';
-import { cameraTransform, fuseTables } from './fusion.mjs';
+import { cameraTransform, createCameraCoordinator, fuseTables } from './fusion.mjs';
 import { createContourEngine } from './contours.mjs';
-import { endVoice, startVoice, voiceStatus, voiceIce, VoiceError } from './voice.mjs';
+import { dispatchStaffingInvite, endVoice, startVoice, voiceStatus, voiceIce, VoiceError } from './voice.mjs';
 import { overlap } from './scene.mjs';
 import { createCameraCollection } from './cameras.mjs';
 import { modelFile } from './public/model.js';
@@ -81,7 +81,7 @@ function floorPlan(db,live,requestedCamera) {
   const zones = db.prepare(`SELECT z.table_id,z.left,z.top,z.right,z.bottom,t.number,t.hall,t.capacity
     FROM table_zones z JOIN tables t ON t.id=z.table_id
     WHERE z.camera_key=? ORDER BY t.hall,t.number`).all(selected ?? '');
-  return {status,zones,proposals:proposals.filter(box=>!zones.some(zone=>overlap(box,zone)>=0.55))};
+  return {status,zones:zones.map(zone=>({...zone,observed:proposals.some(box=>overlap(box,zone)>=0.55)})),proposals:proposals.filter(box=>!zones.some(zone=>overlap(box,zone)>=0.55))};
 }
 
 function bindZone(db,live,data) {
@@ -118,8 +118,27 @@ export function createApp(databasePath,{camera} = {}) {
   const contours = createContourEngine();
   if (camera) cameras.start(camera);
   const planner = createStaffingPlanner(db);
-  const plannerTimer = setInterval(planner,15000);
+  const plannerTimer = setInterval(()=>{
+    try { planner(); dispatchStaffingInvite(db); }
+    catch (error) { console.error('RESTO staffing dispatch:',error.code ?? error.name); }
+  },15000);
   plannerTimer.unref();
+  const coordinate=createCameraCoordinator();
+  function coordination() {
+    const calibration = new Map(db.prepare('SELECT * FROM camera_calibrations').all().map(item=>[item.camera_key,item]));
+    const active = new Map(cameras.list().map(item=>[item.id,item]));
+    for (const [id,item] of calibration) {
+      if (!active.has(id)) active.set(id,{id,name:item.name,status:'stopped'});
+    }
+    const feeds = [...active.values()].map(item=>{
+      const saved = calibration.get(item.id);
+      return {...item,...floorPlan(db,cameras.get(item.id),item.id),
+        room:saved?.room,matrix:saved ? JSON.parse(saved.matrix) : null};
+    });
+    return {...coordinate(fuseTables(feeds),feeds),cameras:cameras.list()};
+  }
+  const coordinationTimer=setInterval(coordination,1500);
+  coordinationTimer.unref();
   const server = createServer(async (req,res) => {
     const allowed = /^127\.0\.0\.1(?::\d+)?$/;
     if (!allowed.test(req.headers.host ?? '') ||
@@ -206,17 +225,7 @@ export function createApp(databasePath,{camera} = {}) {
         if (staffAction(db,path,await body(req))) json(res,200,rows(db));
         else json(res,404,{error:'Маршрут не найден.'});
       } else if (req.method === 'GET' && path === '/api/fusion') {
-        const calibration = new Map(db.prepare('SELECT * FROM camera_calibrations').all().map(item=>[item.camera_key,item]));
-        const active = new Map(cameras.list().map(item=>[item.id,item]));
-        for (const [id,item] of calibration) {
-          if (!active.has(id)) active.set(id,{id,name:item.name,status:'stopped'});
-        }
-        const feeds = [...active.values()].map(item=>{
-          const saved = calibration.get(item.id);
-          return {...item,...floorPlan(db,cameras.get(item.id),item.id),
-            room:saved?.room,matrix:saved ? JSON.parse(saved.matrix) : null};
-        });
-        json(res,200,{...fuseTables(feeds),cameras:cameras.list()});
+        json(res,200,coordination());
       } else if (req.method === 'POST' && path === '/api/fusion/calibrate') {
         const data = await body(req);
         const source = cameras.list().find(item=>item.id===data.cameraId);
@@ -245,7 +254,9 @@ export function createApp(databasePath,{camera} = {}) {
         json(res,200,rows(db));
       } else if (req.method === 'GET' && path === '/api/camera/live') {
         const since = query.get('metadata')==='1' ? false : query.get('after');
-        json(res,200,{...(live?.snapshot(since) ?? {status:'stopped'}),cameras:cameras.list()});
+        const snapshot=live?.snapshot(since) ?? {status:'stopped'};
+        const responsibility=coordination().assignments.find(item=>item.cameraId===(cameraId || snapshot.cameraKey));
+        json(res,200,{...snapshot,cameras:cameras.list(),responsibility:responsibility?.tables ?? []});
       } else if (req.method === 'POST' && path === '/api/camera/live') {
         const id = cameras.start(await body(req));
         json(res,202,{...cameras.get(id).snapshot(false),cameraKey:id,cameras:cameras.list()});
@@ -285,7 +296,7 @@ export function createApp(databasePath,{camera} = {}) {
       json(res,400,{error:error.code || error instanceof SyntaxError ? 'Не удалось обработать запрос.' : error.message});
     }
   });
-  server.once('close',()=>{ clearInterval(plannerTimer); cameras.close(); db.close(); });
+  server.once('close',()=>{ clearInterval(plannerTimer); clearInterval(coordinationTimer); cameras.close(); db.close(); });
   return server;
 }
 

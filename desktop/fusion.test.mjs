@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { cameraTransform, fuseTables } from './fusion.mjs';
+import { cameraTransform, createCameraCoordinator, fuseTables } from './fusion.mjs';
 
 const corners=[[0,0],[1,0],[1,1],[0,1]];
 const identity=cameraTransform(corners.map(([x,y])=>[x,y,x,y]));
@@ -28,4 +28,20 @@ test('uncertain observations do not merge confirmed neighboring tables',()=>{
   assert.equal(result.tables.length,2);
   assert.equal(result.ambiguous,1);
   assert.throws(()=>cameraTransform(Array(4).fill([.5,.5,.5,.5])),/вырождены/);
+});
+
+test('central assignment retains a stable owner, divides similar views and fails over on lost evidence',()=>{
+  const view=(cameraId,live=true)=>({cameraId,camera:cameraId,area:.04,live});
+  const feeds=[{id:'A',name:'A',status:'live'},{id:'B',name:'B',status:'live'}];
+  const make=(num,a=true,b=true)=>({tableId:num,number:String(num),room:'Зал',x:num/10,y:.5,
+    views:[view('A',a),view('B',b)]});
+  const assign=createCameraCoordinator();
+  let plan=assign({tables:[make(1),make(2)]},feeds);
+  assert.deepEqual(plan.tables.map(item=>item.ownerId),['A','B']);
+  assert.equal(plan.assignments[0].tables.length,1);
+  plan=assign({tables:[make(1,false),make(2)]},feeds);
+  assert.deepEqual(plan.tables.map(item=>item.ownerId),['B','B']);
+  plan=assign({tables:[make(1),make(2,false,false)]},feeds);
+  assert.deepEqual(plan.tables.map(item=>item.ownerId),['B',null]);
+  assert.deepEqual(plan.tables[0].backups,['A']);
 });

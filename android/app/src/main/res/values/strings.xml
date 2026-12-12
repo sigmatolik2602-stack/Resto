@@ -31,4 +31,10 @@
     <string name="voice_speaker">Громкая связь</string>
     <string name="voice_end">Завершить</string>
     <string name="voice_failed">Голосовая связь прервана или недоступна.</string>
+    <string name="voice_staffing_title">Дополнительная смена</string>
+    <string name="voice_staffing_prompt">В ресторане выросла нагрузка. Требуется дополнительный официант. Можете выйти на смену?</string>
+    <string name="voice_staffing_yes">Могу выйти сейчас</string>
+    <string name="voice_staffing_eta15">Буду через 15 минут</string>
+    <string name="voice_staffing_eta30">Буду через 30 минут</string>
+    <string name="voice_staffing_no">Не могу выйти</string>
 </resources>

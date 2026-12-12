@@ -33,6 +33,12 @@ export function openStore(path) {
       status TEXT NOT NULL CHECK(status IN ('queued','cancelled')),
       created_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS staffing_invites (
+      voice_id INTEGER PRIMARY KEY REFERENCES voice_calls(id),
+      request_id INTEGER NOT NULL UNIQUE REFERENCES call_requests(id),
+      reply TEXT CHECK(reply IN ('yes','no')),
+      eta_minutes INTEGER
+    );
     CREATE UNIQUE INDEX IF NOT EXISTS one_queued_call ON call_requests(staff_id) WHERE status='queued';
     CREATE TABLE IF NOT EXISTS staff_shifts (
       id INTEGER PRIMARY KEY, staff_id INTEGER NOT NULL REFERENCES staff(id),

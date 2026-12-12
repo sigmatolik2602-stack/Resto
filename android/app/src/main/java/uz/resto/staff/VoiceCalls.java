@@ -3,6 +3,16 @@ package uz.resto.staff;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.view.Gravity;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.Button;
+import android.speech.tts.TextToSpeech;
+import java.util.Locale;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.media.AudioManager;
@@ -34,7 +44,7 @@ final class VoiceCalls {
     private final ExecutorService network=Executors.newSingleThreadExecutor();
     private final Runnable polling=this::poll;
     private Api api;
-    private AlertDialog incoming;
+    private Dialog incoming;
     private AlertDialog inCall;
     private TextView message;
     private Ringtone ring;
@@ -42,6 +52,8 @@ final class VoiceCalls {
     private long dismissedId;
     private long generation;
     private String offer;
+    private boolean staffing;
+    private TextToSpeech speech;
     private List<PeerConnection.IceServer> ice=Collections.emptyList();
     private boolean foreground, pollingNow, sentAnswer, canSend, audioConfigured;
     private int previousMode;
@@ -120,6 +132,7 @@ final class VoiceCalls {
         finishCall(false);
         callId=id;
         offer=call.optString("offer");
+        staffing=call.optInt("staffing")==1;
         ice=new ArrayList<>();
         JSONArray servers=call.optJSONArray("iceServers");
         if (servers!=null) {
@@ -130,16 +143,80 @@ final class VoiceCalls {
                     .setUsername(item.optString("username")).setPassword(item.optString("credential")).createIceServer());
             }
         }
-        incoming=new AlertDialog.Builder(activity).setTitle(R.string.voice_incoming)
-            .setMessage(call.optString("caller"))
-            .setPositiveButton(R.string.voice_answer,(dialog,which)->accept())
-            .setNegativeButton(R.string.voice_decline,(dialog,which)->finishCall(true))
-            .setOnCancelListener(dialog->finishCall(true)).show();
+        showIncoming(call.optString("caller"));
         ring=RingtoneManager.getRingtone(activity,RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE));
         if (audio.getRingerMode()==AudioManager.RINGER_MODE_NORMAL && ring!=null) ring.play();
         if (audio.getRingerMode()==AudioManager.RINGER_MODE_VIBRATE && vibration!=null && vibration.hasVibrator()) {
             vibration.vibrate(VibrationEffect.createWaveform(new long[]{0,350,400,350},-1));
         }
+    }
+
+    private int dp(int value) {
+        return Math.round(value*activity.getResources().getDisplayMetrics().density);
+    }
+
+    private void showIncoming(String caller) {
+        incoming=new Dialog(activity,android.R.style.Theme_Material_NoActionBar_Fullscreen);
+        LinearLayout screen=new LinearLayout(activity);
+        screen.setOrientation(LinearLayout.VERTICAL);
+        screen.setGravity(Gravity.CENTER_HORIZONTAL);
+        screen.setPadding(dp(26),dp(70),dp(26),dp(42));
+        screen.setBackgroundColor(Color.rgb(14,23,32));
+        TextView title=new TextView(activity);
+        title.setText(R.string.voice_incoming);
+        title.setTextColor(Color.rgb(183,197,208));
+        title.setTextSize(18);
+        screen.addView(title);
+        TextView name=new TextView(activity);
+        name.setText(caller);
+        name.setTextColor(Color.WHITE);
+        name.setTextSize(30);
+        name.setGravity(Gravity.CENTER);
+        name.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
+        LinearLayout.LayoutParams nameLayout=new LinearLayout.LayoutParams(-1,-2);
+        nameLayout.topMargin=dp(24);
+        screen.addView(name,nameLayout);
+        TextView icon=new TextView(activity);
+        icon.setText("☎");
+        icon.setTextColor(Color.rgb(120,224,179));
+        icon.setTextSize(48);
+        icon.setGravity(Gravity.CENTER);
+        screen.addView(icon,new LinearLayout.LayoutParams(-1,0,1f));
+        LinearLayout actions=new LinearLayout(activity);
+        actions.setGravity(Gravity.CENTER);
+        Button decline=callAction(R.string.voice_decline,Color.rgb(158,50,62),Color.WHITE);
+        decline.setOnClickListener(view->finishCall(true));
+        Button answer=callAction(R.string.voice_answer,Color.rgb(120,224,179),Color.rgb(14,35,27));
+        answer.setOnClickListener(view->{
+            if (incoming!=null) incoming.dismiss();
+            accept();
+        });
+        LinearLayout.LayoutParams left=new LinearLayout.LayoutParams(0,dp(57),1f);
+        left.rightMargin=dp(10);
+        actions.addView(decline,left);
+        actions.addView(answer,new LinearLayout.LayoutParams(0,dp(57),1f));
+        screen.addView(actions,new LinearLayout.LayoutParams(-1,-2));
+        incoming.setContentView(screen);
+        incoming.setOnCancelListener(dialog->finishCall(true));
+        incoming.show();
+        Window window=incoming.getWindow();
+        if (window!=null) {
+            window.setLayout(-1,-1);
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
+    }
+
+    private Button callAction(int title,int background,int foreground) {
+        Button button=new Button(activity);
+        GradientDrawable shape=new GradientDrawable();
+        shape.setColor(background);
+        shape.setCornerRadius(dp(28));
+        button.setBackground(shape);
+        button.setText(title);
+        button.setTextColor(foreground);
+        button.setAllCaps(false);
+        button.setTextSize(16);
+        return button;
     }
 
     private void silence() {
@@ -149,9 +226,63 @@ final class VoiceCalls {
 
     private void accept() {
         silence();
+        if (staffing) { acceptInvite(); return; }
         if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED) {
             activity.requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},MICROPHONE_REQUEST);
         } else startPeer();
+    }
+
+    private void acceptInvite() {
+        inviteRequest("/v1/voice/invite/accept",null,null,()->{
+            if (!foreground) return;
+            LinearLayout content=new LinearLayout(activity);
+            content.setOrientation(LinearLayout.VERTICAL);
+            content.setPadding(dp(20),dp(16),dp(20),dp(10));
+            TextView prompt=new TextView(activity);
+            prompt.setText(R.string.voice_staffing_prompt);
+            content.addView(prompt);
+            int[] titles={R.string.voice_staffing_yes,R.string.voice_staffing_eta15,
+                R.string.voice_staffing_eta30,R.string.voice_staffing_no};
+            int[] times={0,15,30,-1};
+            for (int i=0;i<titles.length;i++) {
+                final int eta=times[i];
+                Button option=new Button(activity);
+                option.setText(titles[i]);
+                option.setAllCaps(false);
+                option.setOnClickListener(view->{
+                    view.setEnabled(false);
+                    inviteRequest("/v1/voice/invite/reply",eta<0?"no":"yes",eta<0?null:eta,()->finishCall(false));
+                });
+                content.addView(option);
+            }
+            inCall=new AlertDialog.Builder(activity).setTitle(R.string.voice_staffing_title).setView(content)
+                .setOnCancelListener(dialog->finishCall(true)).show();
+            long attempt=generation;
+            speech=new TextToSpeech(activity,status->main.post(()->{
+                if (attempt!=generation || speech==null || status!=TextToSpeech.SUCCESS) return;
+                if (speech.setLanguage(Locale.forLanguageTag("ru-RU"))>=0) {
+                    speech.speak(activity.getString(R.string.voice_staffing_prompt),TextToSpeech.QUEUE_FLUSH,null,"resto-invite");
+                }
+            }));
+        });
+    }
+
+    private void inviteRequest(String route,String reply,Integer eta,Runnable success) {
+        final Api session=api;
+        final long id=callId;
+        final long attempt=generation;
+        if (session==null || id==0) return;
+        network.execute(()->{
+            try {
+                JSONObject payload=new JSONObject().put("id",id);
+                if (reply!=null) payload.put("reply",reply);
+                if (eta!=null) payload.put("etaMinutes",eta);
+                session.post(route,payload);
+                main.post(()->{ if (attempt==generation) success.run(); });
+            } catch(Exception failure) {
+                main.post(()->fail(attempt));
+            }
+        });
     }
 
     void microphoneResult(boolean granted) {
@@ -282,6 +413,8 @@ final class VoiceCalls {
         if (id!=0) dismissedId=id;
         generation++;
         callId=0;
+        if (speech!=null) { speech.stop(); speech.shutdown(); speech=null; }
+        staffing=false;
         sentAnswer=canSend=false;
         silence();
         ring=null;

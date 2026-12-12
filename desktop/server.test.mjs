@@ -112,7 +112,9 @@ test('staffing requests wait for sustained shortage and avoid duplicate or exces
     db.exec(`UPDATE call_policy SET automatic=1;
       INSERT INTO tables(id,number,hall,capacity) VALUES (1,'1','Зал',20);
       INSERT INTO visits(table_id,guests,started_at) VALUES (1,17,'2026-12-01T00:00:00Z');
-      INSERT INTO staff(name,phone,role,available) VALUES ('А','', 'waiter',1),('Б','', 'waiter',1),('В','', 'waiter',1);`);
+      INSERT INTO staff(name,phone,role,available) VALUES ('А','', 'waiter',1),('Б','', 'waiter',1),('В','', 'waiter',1);
+      INSERT INTO mobile_devices(id,staff_id,role,token_hash) VALUES
+      ('a','1','waiter','hash1'),('b','2','waiter','hash2'),('c','3','waiter','hash3');`);
     const tick=createStaffingPlanner(db);
     tick(100);
     tick(119000);

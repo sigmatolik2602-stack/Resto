@@ -434,6 +434,7 @@ $('report-download').onclick = ()=>{
 
 const liveCanvas = $('live-frame');
 let liveSnapshot;
+let liveResponsibility=[];
 let frozen = false;
 
 function drawLive() {
@@ -446,6 +447,13 @@ function drawLive() {
   context.font = '13px system-ui';
   context.lineWidth = 2;
   for (const box of detections) {
+    if ($('live-owned').checked && (box.category!=='Стол' || !liveResponsibility.some(task=>{
+      if (!task.region) return false;
+      const {left,right,top,bottom}=task.region;
+      const x=(box.left+box.right)/(2*modelSize);
+      const y=(box.top+box.bottom)/(2*modelSize);
+      return x>=left && x<=right && y>=top && y<=bottom;
+    }))) continue;
     context.strokeStyle = box.category==='Человек' ? '#f4c878' : '#78e0b3';
     const outlined = outline(context,box.contour,point=>point);
     if (boxes) context.strokeRect(box.left,box.top,box.right-box.left,box.bottom-box.top);
@@ -473,6 +481,9 @@ function updateCameras(select,cameras,desired=select.value) {
 function showLive(snapshot,selectNew=false) {
   updateCameras($('live-select'),snapshot.cameras ?? [],selectNew ? snapshot.cameraKey : undefined);
   if (frozen) return;
+  liveResponsibility=snapshot.responsibility ?? [];
+  $('live-responsibility').textContent = liveResponsibility.length ?
+    `Назначено столиков: ${liveResponsibility.length}` : 'Нет назначенных столиков. Проверьте общую карту и калибровку.';
   const names = {stopped:'Остановлен',connecting:'Подключение…',reconnecting:'Камера недоступна. Переподключение…',
     'analysis-error':'Ошибка анализа кадра',live:'Анализ идёт'};
   $('live-status').textContent = snapshot.status==='live' ?
@@ -489,6 +500,7 @@ function showLive(snapshot,selectNew=false) {
 
 liveCanvas.width = liveCanvas.height = modelSize;
 $('live-overlay').onchange = drawLive;
+$('live-owned').onchange = drawLive;
 let liveCommand = false;
 let liveRevision = 0;
 
@@ -747,8 +759,10 @@ if (location.hash==='#staff') refreshStaff();
 function renderCalls({automatic,requests}) {
   $('calls-auto').checked = automatic;
   list('calls-list',requests,'Заявок пока нет.',request=>row(request.name,
-    `${time(request.created_at)} · ${request.reason==='staffing'?'нехватка персонала':'заявка менеджера'} · ${request.status==='queued'?'ожидает подключения звонков':'отменена'}`,
-    request.status==='queued' ? [button('Отменить',()=>loadCalls('calls/cancel',{id:request.id}))] : []));
+    `${time(request.created_at)} · ${request.reason==='staffing'?'нехватка персонала':'заявка менеджера'} · ${request.reply==='yes'?`согласился · через ${request.eta_minutes ?? 0} мин.`:request.reply==='no'?'отказался':
+      request.status==='cancelled'?'отменена':request.call_state==='ended'?'без ответа':
+      request.call_state==='connected'?'ждём ответа':request.call_state==='ringing'?'вызов идёт':'в очереди'}`,
+    request.status==='queued' && request.call_state!=='ended' ? [button('Отменить',()=>loadCalls('calls/cancel',{id:request.id}))] : []));
 }
 
 async function loadCalls(path='calls',data) {
@@ -825,7 +839,7 @@ calibrationCanvas.onclick = event=>{
 };
 async function refreshFusion() {
   try {
-    const {tables,unmapped,ambiguous,cameras} = await api('fusion');
+    const {tables,unmapped,ambiguous,cameras,assignments} = await api('fusion');
     updateCameras(calibrationForm.elements.camera,cameras);
     fusedTables = tables;
     const rooms = [...new Set(tables.map(table=>table.room))];
@@ -834,9 +848,13 @@ async function refreshFusion() {
     drawFusionMap();
     $('fusion-summary').textContent = `Сопоставлено столиков: ${tables.length} · неопределённых наблюдений: ${ambiguous}`+
       (unmapped.length ? ` · нужна калибровка: ${unmapped.join(', ')}` : '');
+    list('fusion-assignments',assignments,'Для распределения запустите и откалибруйте камеры.',item=>row(
+      item.name,`Назначено столиков: ${item.tables.length}`,
+    ));
     list('fusion-list',tables,'Чтобы объединять ракурсы, откалибруйте камеры на одной карте зала.',table=>row(
       `${table.room} · ${table.number ? 'столик '+table.number : 'наблюдение'}`,
-      `Основная камера: ${table.camera} · видели: ${table.seenBy.join(', ')}${table.live?'':' · зона из сохранённой схемы'}`,
+      table.camera ? `Ответственная камера: ${table.camera}${table.backups.length?' · резерв: '+table.backups.join(', '):''}` :
+        'Нет свежего наблюдения. Зона сохранена.',
     ));
   } catch (error) { errorText('alert',error.message); }
 }
@@ -857,3 +875,9 @@ async function pollFusion() {
   setTimeout(pollFusion,1800);
 }
 pollFusion();
+
+async function pollCalls() {
+  if (!$('calls').hidden && !document.hidden && document.activeElement!==$('calls-auto')) await loadCalls();
+  setTimeout(pollCalls,3000);
+}
+pollCalls();

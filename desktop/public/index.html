@@ -87,6 +87,8 @@
               <label>Камера для просмотра<select id="live-select"></select></label>
             </div>
             <label><input id="live-overlay" type="checkbox"> Прямоугольники</label>
+            <label><input id="live-owned" type="checkbox"> Только назначенные столики</label>
+            <p id="live-responsibility" class="hint"></p>
             <button id="live-contour">Контуры текущего кадра</button>
             <p id="live-contour-status" role="status"></p>
             <canvas id="live-frame" aria-label="Последний кадр камеры" hidden></canvas>
@@ -101,7 +103,8 @@
               <p id="fusion-summary" role="status"></p>
               <label>Зал <select id="fusion-room"></select></label>
               <canvas id="fusion-canvas" width="640" height="640" aria-label="Расположение сопоставленных столиков"></canvas>
-              <div id="fusion-list"></div>
+              <h2>Задачи камер</h2><div id="fusion-assignments"></div>
+              <h2>Столики</h2><div id="fusion-list"></div>
             </div>
           </article>
           <article class="panel"><div class="panel-head"><h2>Калибровка камеры</h2></div>
@@ -159,7 +162,7 @@
       <section id="calls" class="page" hidden>
         <header class="heading"><div><h1>Очередь звонков</h1><p>Заявки на дополнительные смены. Ручной голосовой вызов доступен в карточке сотрудника.</p></div></header>
         <article class="panel">
-          <div class="panel-head"><h2>Заявки</h2><label><input id="calls-auto" type="checkbox"> Готовить заявки при нехватке персонала</label></div>
+          <div class="panel-head"><h2>Заявки</h2><label><input id="calls-auto" type="checkbox"> Автоматически приглашать при нехватке персонала</label></div>
           <div class="content" id="calls-list"></div>
         </article>
       </section>
