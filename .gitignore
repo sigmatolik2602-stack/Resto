@@ -11,3 +11,5 @@ __pycache__/
 /android/build/
 *.jks
 *.keystore
+
+/.venv-contours/

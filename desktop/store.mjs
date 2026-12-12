@@ -42,6 +42,9 @@ export function openStore(path) {
       id INTEGER PRIMARY KEY CHECK(id=1), guests_per_waiter INTEGER NOT NULL CHECK(guests_per_waiter BETWEEN 1 AND 500)
     );
     INSERT OR IGNORE INTO staffing_settings VALUES (1, 15);
+    CREATE TABLE IF NOT EXISTS camera_calibrations (
+      camera_key TEXT PRIMARY KEY, name TEXT NOT NULL, room TEXT NOT NULL, matrix TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS table_zones (
       table_id INTEGER PRIMARY KEY REFERENCES tables(id) ON DELETE CASCADE,
       camera_key TEXT NOT NULL, left REAL NOT NULL, top REAL NOT NULL,

@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { cameraTransform, fuseTables } from './fusion.mjs';
+
+const corners=[[0,0],[1,0],[1,1],[0,1]];
+const identity=cameraTransform(corners.map(([x,y])=>[x,y,x,y]));
+const shifted=cameraTransform(corners.map(([x,y])=>[x,y,x*.8+.12,y*.8+.1]));
+const box=(x,y,span=.02)=>({left:x-span,top:y-span,right:x+span,bottom:y+span});
+const feed=(id,matrix,zones,proposals)=>({id,name:id,matrix,zones,proposals,room:'Зал',status:'live'});
+
+test('calibrated cameras fuse overlap and contribute tables missed in other views',()=>{
+  const main=feed('A',identity,[{...box(.36,.5),table_id:4,number:'4'}],[box(.6,.66)]);
+  const side=feed('B',shifted,[],[box(.3,.5,.08),box(.8,.7,.04)]);
+  const plan=fuseTables([main,side,feed('C',null,[],[box(.2,.7)])]);
+  assert.equal(plan.tables.length,3);
+  assert.deepEqual(plan.unmapped,['C']);
+  const shared=plan.tables.find(table=>table.tableId===4);
+  assert.deepEqual(shared.seenBy,['A','B']);
+  assert.equal(shared.camera,'B');
+});
+
+test('uncertain observations do not merge confirmed neighboring tables',()=>{
+  const neighbors=feed('A',identity,[
+    {...box(.29,.5),table_id:1,number:'1'},
+    {...box(.32,.5),table_id:2,number:'2'},
+  ],[]);
+  const result=fuseTables([neighbors,feed('B',identity,[],[box(.305,.5)])]);
+  assert.equal(result.tables.length,2);
+  assert.equal(result.ambiguous,1);
+  assert.throws(()=>cameraTransform(Array(4).fill([.5,.5,.5,.5])),/вырождены/);
+});

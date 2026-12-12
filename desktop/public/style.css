@@ -50,3 +50,8 @@ dialog{border:1px solid var(--edge);border-radius:14px;color:var(--text);backgro
 
 .camera-select{grid-template-columns:repeat(auto-fit,minmax(160px,1fr));margin:12px 0}
 #floor-camera{font:inherit;margin:0 0 12px 6px}
+
+#calibration-form textarea{font:inherit;color:inherit;background:#101923;border:1px solid var(--edge);border-radius:8px;padding:10px}
+
+#fusion-canvas,#calibration-canvas{display:block;width:min(100%,520px);height:auto;background:#111a24;border:1px solid var(--edge);border-radius:8px;margin:12px auto}
+#calibration-canvas{cursor:crosshair}

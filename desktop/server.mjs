@@ -9,6 +9,8 @@ import { record } from './camera.mjs';
 import { createVision, size } from './vision.mjs';
 import { staffAction, staffPayments, staffState } from './staff.mjs';
 import { callState, createStaffingPlanner, requestCall } from './call-queue.mjs';
+import { cameraTransform, fuseTables } from './fusion.mjs';
+import { createContourEngine } from './contours.mjs';
 import { overlap } from './scene.mjs';
 import { createCameraCollection } from './cameras.mjs';
 import { modelFile } from './public/model.js';
@@ -112,6 +114,7 @@ export function createApp(databasePath,{camera} = {}) {
   const bundledModel = new URL(`../models/${modelFile}`,import.meta.url);
   const detect = createVision(existsSync(localModel) ? localModel : fileURLToPath(bundledModel));
   const cameras = createCameraCollection(detect);
+  const contours = createContourEngine();
   if (camera) cameras.start(camera);
   const planner = createStaffingPlanner(db);
   const plannerTimer = setInterval(planner,15000);
@@ -158,7 +161,15 @@ export function createApp(databasePath,{camera} = {}) {
         for await (const chunk of req) chunks.push(chunk);
         const frame = Buffer.concat(chunks);
         if (frame.length !== length) return json(res,400,{error:'Неполный кадр.'});
-        json(res,200,await cameras.analyze(frame));
+        const result = await cameras.analyze(frame);
+        if (query.get('contours')==='1') {
+          try {
+            const outlined = await contours(frame,result.detections);
+            json(res,200,{...result,detections:result.detections.map((box,index)=>outlined[index] ?? box)});
+          } catch (error) {
+            json(res,200,{...result,contourWarning:error.message});
+          }
+        } else json(res,200,result);
       } else if (req.method === 'GET' && path === '/api/calls') {
         json(res,200,callState(db));
       } else if (req.method === 'POST' && path === '/api/calls/request') {
@@ -183,6 +194,34 @@ export function createApp(databasePath,{camera} = {}) {
       } else if (req.method === 'POST' && (path==='/api/staff' || path.startsWith('/api/staff/'))) {
         if (staffAction(db,path,await body(req))) json(res,200,rows(db));
         else json(res,404,{error:'Маршрут не найден.'});
+      } else if (req.method === 'GET' && path === '/api/fusion') {
+        const calibration = new Map(db.prepare('SELECT * FROM camera_calibrations').all().map(item=>[item.camera_key,item]));
+        const active = new Map(cameras.list().map(item=>[item.id,item]));
+        for (const [id,item] of calibration) {
+          if (!active.has(id)) active.set(id,{id,name:item.name,status:'stopped'});
+        }
+        const feeds = [...active.values()].map(item=>{
+          const saved = calibration.get(item.id);
+          return {...item,...floorPlan(db,cameras.get(item.id),item.id),
+            room:saved?.room,matrix:saved ? JSON.parse(saved.matrix) : null};
+        });
+        json(res,200,{...fuseTables(feeds),cameras:cameras.list()});
+      } else if (req.method === 'POST' && path === '/api/fusion/calibrate') {
+        const data = await body(req);
+        const source = cameras.list().find(item=>item.id===data.cameraId);
+        if (!source) throw new Error('Сначала запустите камеру.');
+        const matrix = cameraTransform(data.points);
+        db.prepare(`INSERT INTO camera_calibrations(camera_key,name,room,matrix) VALUES (?,?,?,?)
+          ON CONFLICT(camera_key) DO UPDATE SET name=excluded.name,room=excluded.room,matrix=excluded.matrix`)
+          .run(source.id,source.name,label(data.room),JSON.stringify(matrix));
+        json(res,200,{ok:true});
+      } else if (req.method === 'GET' && path === '/api/camera/contours') {
+        const snapshot = live?.snapshot();
+        if (snapshot?.status!=='live' || !snapshot.rgba || String(snapshot.frameId)!==query.get('frame')) {
+          return json(res,409,{error:'Кадр уже обновился.'});
+        }
+        const detections = await contours(Buffer.from(snapshot.rgba,'base64'),snapshot.detections);
+        json(res,200,{frameId:snapshot.frameId,detections});
       } else if (req.method === 'GET' && path === '/api/floor') {
         json(res,200,{...floorPlan(db,live,cameraId),cameras:cameras.list()});
       } else if (req.method === 'POST' && path === '/api/floor') {

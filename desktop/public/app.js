@@ -280,6 +280,19 @@ video.addEventListener('loadeddata',()=> { $('analyze').disabled = false; });
 for (const event of ['emptied','error']) video.addEventListener(event,()=> { $('analyze').disabled = true; });
 new ResizeObserver(clearOverlay).observe(video);
 
+function outline(context,polygon,transform) {
+  if (!polygon || polygon.length<3) return false;
+  context.beginPath();
+  for (const [index,point] of polygon.entries()) {
+    const [x,y] = transform(point);
+    if (index===0) context.moveTo(x,y);
+    else context.lineTo(x,y);
+  }
+  context.closePath();
+  context.stroke();
+  return true;
+}
+
 function drawAnalysis() {
   if (!currentAnalysis) return;
   const {detections,width,height} = currentAnalysis;
@@ -304,7 +317,10 @@ function drawAnalysis() {
     const title = `${box.category} ${Math.round(box.score*100)}%`;
     const color = colors[box.category] ?? '#78e0b3';
     drawing.strokeStyle = color;
-    drawing.strokeRect(x,y,right-x,bottom-y);
+    const outlined = outline(drawing,box.contour,([px,py])=>[left+px*scale,top+py*scale]);
+    const boxes = $('clip-boxes').checked;
+    if (boxes) drawing.strokeRect(x,y,right-x,bottom-y);
+    if (!boxes && !outlined) continue;
     drawing.fillStyle = color;
     drawing.fillRect(x,y,drawing.measureText(title).width+8,19);
     drawing.fillStyle = '#111b20';
@@ -332,11 +348,11 @@ $('analyze').addEventListener('click',async ()=>{
   $('analyze').disabled = true;
   $('capture-status').textContent = 'Анализ кадра…';
   try {
-    const response = await fetch('/api/vision/frame',{
+    const response = await fetch('/api/vision/frame?contours='+Number($('clip-contours').checked),{
       method:'POST',headers:{'Content-Type':'application/octet-stream'},
       body:context.getImageData(0,0,size,size).data,
     });
-    const {detections,inferenceMs,error} = await response.json();
+    const {detections,inferenceMs,error,contourWarning} = await response.json();
     if (!response.ok) throw new Error(error);
     if (generation !== frameGeneration) {
       $('capture-status').textContent = 'Кадр изменился. Запустите анализ снова.';
@@ -345,7 +361,8 @@ $('analyze').addEventListener('click',async ()=>{
     currentAnalysis = {detections,width,height};
     layers.hidden = false;
     drawAnalysis();
-    $('capture-status').textContent = `${modelName} · объектов: ${detections.length} · инференс: ${inferenceMs} мс.`;
+    $('capture-status').textContent = `${modelName} · объектов: ${detections.length} · контуров: ${detections.filter(box=>box.contour?.length).length} · инференс: ${inferenceMs} мс.` +
+      (contourWarning ? ` ${contourWarning} Можно включить прямоугольники.` : '');
   } catch (error) {
     $('capture-status').textContent = error.message;
   } finally {
@@ -416,6 +433,7 @@ $('report-download').onclick = ()=>{
 
 const liveCanvas = $('live-frame');
 let liveSnapshot;
+let frozen = false;
 
 function drawLive() {
   if (!liveSnapshot) return;
@@ -423,12 +441,14 @@ function drawLive() {
   const context = liveCanvas.getContext('2d');
   const pixels = Uint8ClampedArray.from(atob(rgba),char=>char.charCodeAt(0));
   context.putImageData(new ImageData(pixels,modelSize,modelSize),0,0);
-  if (!$('live-overlay').checked) return;
+  const boxes = $('live-overlay').checked;
   context.font = '13px system-ui';
   context.lineWidth = 2;
   for (const box of detections) {
     context.strokeStyle = box.category==='Человек' ? '#f4c878' : '#78e0b3';
-    context.strokeRect(box.left,box.top,box.right-box.left,box.bottom-box.top);
+    const outlined = outline(context,box.contour,point=>point);
+    if (boxes) context.strokeRect(box.left,box.top,box.right-box.left,box.bottom-box.top);
+    if (!boxes && !outlined) continue;
     context.fillStyle = context.strokeStyle;
     context.fillText(box.category,Math.max(0,box.left),Math.max(14,box.top));
   }
@@ -451,6 +471,7 @@ function updateCameras(select,cameras,desired=select.value) {
 
 function showLive(snapshot,selectNew=false) {
   updateCameras($('live-select'),snapshot.cameras ?? [],selectNew ? snapshot.cameraKey : undefined);
+  if (frozen) return;
   const names = {stopped:'Остановлен',connecting:'Подключение…',reconnecting:'Камера недоступна. Переподключение…',
     'analysis-error':'Ошибка анализа кадра',live:'Анализ идёт'};
   $('live-status').textContent = snapshot.status==='live' ?
@@ -470,10 +491,41 @@ $('live-overlay').onchange = drawLive;
 let liveCommand = false;
 let liveRevision = 0;
 
+function resumeLive() {
+  frozen = false;
+  liveRevision++;
+  liveSnapshot = undefined;
+  liveCanvas.hidden = true;
+  $('live-contour').textContent = 'Контуры текущего кадра';
+  $('live-contour-status').textContent = '';
+}
+
+$('live-contour').onclick = async ()=>{
+  if (frozen) { resumeLive(); return; }
+  if (!liveSnapshot) return;
+  const frame = liveSnapshot;
+  const revision = ++liveRevision;
+  frozen = true;
+  $('live-contour').textContent = 'Продолжить просмотр';
+  $('live-contour-status').textContent = 'Вычисляю контуры для выбранного кадра…';
+  try {
+    const query = new URLSearchParams({camera:$('live-select').value,frame:frame.frameId});
+    const {detections} = await api('camera/contours?'+query);
+    if (revision!==liveRevision) return;
+    liveSnapshot = {...frame,detections};
+    drawLive();
+    $('live-contour-status').textContent = `Кадр остановлен · контуров: ${detections.filter(box=>box.contour?.length).length}`;
+  } catch (error) {
+    if (revision!==liveRevision) return;
+    resumeLive();
+    $('live-contour-status').textContent = error.message;
+  }
+};
+
 async function controlLive(method,data,remove=false) {
   if (liveCommand) return;
   liveCommand = true;
-  liveRevision++;
+  resumeLive();
   errorText('alert');
   try {
     const query = new URLSearchParams({camera:$('live-select').value});
@@ -499,13 +551,11 @@ $('live-start').onclick = ()=>{
 $('live-stop').onclick = ()=>controlLive('DELETE');
 $('live-forget').onclick = ()=>controlLive('DELETE',undefined,true);
 $('live-select').onchange = ()=>{
-  liveRevision++;
-  liveSnapshot = undefined;
-  liveCanvas.hidden = true;
+  resumeLive();
 };
 
 async function pollLive() {
-  if (!liveCommand && !$('camera').hidden && !document.hidden) {
+  if (!liveCommand && !frozen && !$('camera').hidden && !document.hidden) {
     const revision = liveRevision;
     try {
       const query = new URLSearchParams({camera:$('live-select').value,after:liveSnapshot?.frameId ?? ''});
@@ -707,3 +757,101 @@ async function loadCalls(path='calls',data) {
 $('calls-auto').onchange = event=>loadCalls('calls/settings',{automatic:event.target.checked});
 window.addEventListener('hashchange',()=>{ if (location.hash==='#calls') loadCalls(); });
 if (location.hash==='#calls') loadCalls();
+
+const calibrationForm = $('calibration-form');
+let fusedTables = [];
+const fusionRoom = $('fusion-room');
+const fusionCanvas = $('fusion-canvas');
+const calibrationCanvas = $('calibration-canvas');
+
+function drawFusionMap() {
+  const context = fusionCanvas.getContext('2d');
+  const size = fusionCanvas.width;
+  context.clearRect(0,0,size,size);
+  context.strokeStyle = '#293646';
+  context.beginPath();
+  for (let point=0;point<size;point+=40) {
+    context.moveTo(point,0);
+    context.lineTo(point,size);
+    context.moveTo(0,point);
+    context.lineTo(size,point);
+  }
+  context.stroke();
+  context.font = 'bold 15px system-ui';
+  context.textAlign = 'center';
+  for (const [index,table] of fusedTables.filter(item=>item.room===fusionRoom.value).entries()) {
+    const x = table.x*(size-32)+16;
+    const y = table.y*(size-32)+16;
+    context.beginPath();
+    context.arc(x,y,table.seenBy.length>1 ? 14 : 11,0,Math.PI*2);
+    context.fillStyle = table.seenBy.length>1 ? '#276452' : '#253c53';
+    context.fill();
+    context.strokeStyle = table.live ? '#78e0b3' : '#8796a8';
+    context.stroke();
+    context.fillStyle = '#eff4f7';
+    context.fillText(table.number ?? String(index+1),x,y+5,24);
+  }
+}
+fusionRoom.onchange = drawFusionMap;
+
+calibrationForm.elements.camera.onchange = ()=>{ calibrationCanvas.hidden = true; };
+$('calibration-image').onclick = async ()=>{
+  try {
+    const query = new URLSearchParams({camera:calibrationForm.elements.camera.value});
+    const snapshot = await api('camera/live?'+query);
+    if (!snapshot.rgba) throw new Error('Дождитесь кадра с выбранной камеры.');
+    const pixels = Uint8ClampedArray.from(atob(snapshot.rgba),char=>char.charCodeAt(0));
+    calibrationCanvas.getContext('2d').putImageData(new ImageData(pixels,modelSize,modelSize),0,0);
+    calibrationCanvas.hidden = false;
+    $('calibration-status').textContent = '';
+  } catch (error) { $('calibration-status').textContent = error.message; }
+};
+calibrationCanvas.onclick = event=>{
+  const rect = calibrationCanvas.getBoundingClientRect();
+  const x = Math.min(1,Math.max(0,(event.clientX-rect.left)/rect.width));
+  const y = Math.min(1,Math.max(0,(event.clientY-rect.top)/rect.height));
+  const field = calibrationForm.elements.points;
+  const lines = field.value.trim().split(/\n/).filter(Boolean);
+  if (lines.length>=4 || (lines.length && lines.at(-1).trim().split(/\s+/).length!==4)) {
+    $('calibration-status').textContent = 'Допишите координаты карты или исправьте уже введённые точки.';
+    return;
+  }
+  lines.push(`${x.toFixed(4)} ${y.toFixed(4)} `);
+  field.value = lines.join('\n');
+  field.focus();
+  field.setSelectionRange(field.value.length,field.value.length);
+};
+async function refreshFusion() {
+  try {
+    const {tables,unmapped,ambiguous,cameras} = await api('fusion');
+    updateCameras(calibrationForm.elements.camera,cameras);
+    fusedTables = tables;
+    const rooms = [...new Set(tables.map(table=>table.room))];
+    updateCameras(fusionRoom,rooms.map(room=>({id:room,name:room})));
+    if (!rooms.length) fusionRoom.firstElementChild.textContent = 'Нет откалиброванных зон';
+    drawFusionMap();
+    $('fusion-summary').textContent = `Сопоставлено столиков: ${tables.length} · неопределённых наблюдений: ${ambiguous}`+
+      (unmapped.length ? ` · нужна калибровка: ${unmapped.join(', ')}` : '');
+    list('fusion-list',tables,'Чтобы объединять ракурсы, откалибруйте камеры на одной карте зала.',table=>row(
+      `${table.room} · ${table.number ? 'столик '+table.number : 'наблюдение'}`,
+      `Основная камера: ${table.camera} · видели: ${table.seenBy.join(', ')}${table.live?'':' · зона из сохранённой схемы'}`,
+    ));
+  } catch (error) { errorText('alert',error.message); }
+}
+
+calibrationForm.addEventListener('submit',async event=>{
+  event.preventDefault();
+  const form = new FormData(calibrationForm);
+  const points = form.get('points').trim().split(/\n/).map(line=>line.trim().split(/\s+/).map(Number));
+  try {
+    await api('fusion/calibrate',{cameraId:form.get('camera'),room:form.get('room'),points});
+    $('calibration-status').textContent = 'Калибровка сохранена.';
+    await refreshFusion();
+  } catch (error) { $('calibration-status').textContent = error.message; }
+});
+
+async function pollFusion() {
+  if (!$('fusion').hidden && !document.hidden) await refreshFusion();
+  setTimeout(pollFusion,1800);
+}
+pollFusion();

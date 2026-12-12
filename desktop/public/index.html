@@ -13,6 +13,7 @@
     <nav aria-label="Разделы">
       <a href="#overview"><span aria-hidden="true">◫</span>Главная</a>
       <a href="#camera"><span aria-hidden="true">◉</span>Камеры</a>
+      <a href="#fusion"><span aria-hidden="true">◈</span>Общая карта</a>
       <a href="#floor"><span aria-hidden="true">⌗</span>Схема зала</a>
       <a href="#tables"><span aria-hidden="true">▦</span>Столики</a>
       <a href="#visits"><span aria-hidden="true">◷</span>Посещения</a>
@@ -44,12 +45,13 @@
             <div class="panel-head"><h2>Просмотр видео</h2><span id="media-state" class="pill">Нет источника</span></div>
             <div class="player"><video id="player" controls muted playsinline hidden></video><canvas id="overlay" hidden></canvas><div id="video-empty"><span class="lens">◉</span><strong>Выберите источник</strong><p>Откройте видеофайл или запишите клип с камеры.</p></div></div>
             <fieldset id="vision-layers" class="vision-layers" hidden>
-              <legend>Рамки на кадре</legend>
+              <legend>Что показать на кадре</legend>
+              <label><input type="checkbox" id="clip-boxes"> Прямоугольники</label>
               <label><input type="checkbox" data-layer="tables" checked> Столы</label>
               <label><input type="checkbox" data-layer="seats" checked> Посадочные места</label>
               <label><input type="checkbox" data-layer="people" checked> Люди</label>
             </fieldset>
-            <div class="media-footer"><span id="media-title">—</span><button id="analyze" disabled>Анализ кадра</button><a id="save-clip" download="resto-test.mp4" hidden>Скачать MP4 ↓</a></div>
+            <div class="media-footer"><span id="media-title">—</span><label><input id="clip-contours" type="checkbox" checked> Вычислять контуры</label><button id="analyze" disabled>Анализ кадра</button><a id="save-clip" download="resto-test.mp4" hidden>Скачать MP4 ↓</a></div>
           </article>
           <article class="panel source">
             <div class="panel-head"><h2>Источник камеры</h2></div>
@@ -76,10 +78,39 @@
               <label>Имя новой камеры<input id="live-name" maxlength="80" placeholder="Например, дальний зал"></label>
               <label>Камера для просмотра<select id="live-select"></select></label>
             </div>
-            <label><input id="live-overlay" type="checkbox" checked> Показывать рамки</label>
+            <label><input id="live-overlay" type="checkbox"> Прямоугольники</label>
+            <button id="live-contour">Контуры текущего кадра</button>
+            <p id="live-contour-status" role="status"></p>
             <canvas id="live-frame" aria-label="Последний кадр камеры" hidden></canvas>
           </div>
         </article>
+      </section>
+      <section id="fusion" class="page" hidden>
+        <header class="heading"><div><h1>Общая карта камер</h1><p>Совпадающие наблюдения объединяются на плоскости общего зала.</p></div></header>
+        <div class="camera-grid">
+          <article class="panel"><div class="panel-head"><h2>Столики из всех ракурсов</h2></div>
+            <div class="content">
+              <p id="fusion-summary" role="status"></p>
+              <label>Зал <select id="fusion-room"></select></label>
+              <canvas id="fusion-canvas" width="640" height="640" aria-label="Расположение сопоставленных столиков"></canvas>
+              <div id="fusion-list"></div>
+            </div>
+          </article>
+          <article class="panel"><div class="panel-head"><h2>Калибровка камеры</h2></div>
+            <form id="calibration-form" class="content stack">
+              <label>Камера<select name="camera"></select></label>
+              <label>Общий зал<input name="room" required maxlength="80"></label>
+              <button type="button" id="calibration-image">Показать кадр для калибровки</button>
+              <canvas id="calibration-canvas" width="640" height="640" aria-label="Кадр для калибровки" hidden></canvas>
+              <label>Пары точек: кадр X Y, карта X Y
+                <textarea name="points" rows="4" required placeholder="0.1 0.1 0.2 0.2"></textarea>
+              </label>
+              <p class="hint">Четыре строки, числа от 0 до 1. Верхний левый угол — 0, 0. Нажатие на кадр добавит координаты кадра. Допишите координаты той же точки на карте в этой строке. Используйте совпадающие ориентиры в одной плоскости для всех камер зала.</p>
+              <button class="primary" type="submit">Сохранить калибровку</button>
+              <p id="calibration-status" role="status"></p>
+            </form>
+          </article>
+        </div>
       </section>
       <section id="floor" class="page" hidden>
         <header class="heading"><div><h1>Схема зала</h1><p>Вид с камеры. Проверьте найденные зоны перед добавлением.</p></div><a href="#camera" class="button">Открыть камеры</a></header>
