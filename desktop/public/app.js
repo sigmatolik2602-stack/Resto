@@ -51,6 +51,7 @@ function openEditor(title, fields, submit) {
     if (options) {
       const select = el('select');
       select.name = name;
+      select.setAttribute('aria-label',label);
       for (const [key,title] of options) {
         const option = el('option',title);
         option.value = key;
