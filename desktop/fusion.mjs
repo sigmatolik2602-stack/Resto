@@ -29,11 +29,29 @@ export function cameraTransform(points) {
   return matrix;
 }
 
-function project(box,matrix) {
-  const x=(box.left+box.right)/2;
-  const y=(box.top+box.bottom)/2;
+function project(x,y,matrix) {
   const d=matrix[6]*x+matrix[7]*y+1;
   return {x:(matrix[0]*x+matrix[1]*y+matrix[2])/d,y:(matrix[3]*x+matrix[4]*y+matrix[5])/d};
+}
+
+function projectedRegion(box,matrix) {
+  const corners=[[box.left,box.top],[box.right,box.top],[box.right,box.bottom],[box.left,box.bottom]]
+    .map(([x,y])=>project(x,y,matrix));
+  return {left:Math.min(...corners.map(point=>point.x)),right:Math.max(...corners.map(point=>point.x)),
+    top:Math.min(...corners.map(point=>point.y)),bottom:Math.max(...corners.map(point=>point.y))};
+}
+
+function samePosition(a,b,radius) {
+  const distance=Math.hypot(a.x-b.x,a.y-b.y);
+  if (distance<=radius) return true;
+  if (distance>radius*2.8 || !(a.clipped || b.clipped)) return false;
+  const first=a.projected,second=b.projected;
+  const intersection=Math.max(0,Math.min(first.right,second.right)-Math.max(first.left,second.left)) *
+    Math.max(0,Math.min(first.bottom,second.bottom)-Math.max(first.top,second.top));
+  const area=box=>(box.right-box.left)*(box.bottom-box.top);
+  // A view cut off at the image edge can shift its centre while retaining
+  // most of its visible footprint in the larger observation.
+  return intersection>=Math.min(area(first),area(second))*.7;
 }
 
 export function fuseTables(feeds,radius=0.035) {
@@ -44,9 +62,10 @@ export function fuseTables(feeds,radius=0.035) {
   for (const feed of feeds) {
     if (!feed.matrix) { if (feed.status!=='stopped') unmapped.push(feed.name); continue; }
     for (const box of [...feed.zones,...feed.proposals]) {
-      const position=project(box,feed.matrix);
+      const position=project((box.left+box.right)/2,(box.top+box.bottom)/2,feed.matrix);
       if (position.x<0 || position.x>1 || position.y<0 || position.y>1) { ambiguous++; continue; }
-      observations.push({...position,cameraId:feed.id,camera:feed.name,room:feed.room,
+      observations.push({...position,projected:projectedRegion(box,feed.matrix),
+        clipped:box.left<=.02 || box.right>=.98 || box.top<=.02 || box.bottom>=.98,cameraId:feed.id,camera:feed.name,room:feed.room,
         area:(box.right-box.left)*(box.bottom-box.top),tableId:box.table_id ?? null,
         number:box.number ?? null, region:{left:box.left,top:box.top,right:box.right,bottom:box.bottom}, live:feed.status==='live' && box.observed!==false});
     }
@@ -55,7 +74,7 @@ export function fuseTables(feeds,radius=0.035) {
   for (const observation of observations) {
     const sameRoom=clusters.filter(group=>group.room===observation.room);
     const nearby=sameRoom.filter(group=>!group.anchors.some(item=>item.cameraId===observation.cameraId) &&
-      group.anchors.every(item=>Math.hypot(item.x-observation.x,item.y-observation.y)<=radius));
+      group.anchors.every(item=>samePosition(item,observation,radius)));
     const compatible=nearby.filter(group=>!(group.tableId && observation.tableId && group.tableId!==observation.tableId));
     if (nearby.length>1 || nearby.some(group=>!compatible.includes(group))) {
       ambiguous++;

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { createFurnitureScene } from './scene.mjs';
 import { spawn } from 'node:child_process';
 import { cameraInput } from './camera.mjs';
+import { createJpegPreview } from './jpeg-preview.mjs';
 import { modelSize } from './public/model.js';
 
 const frameBytes = modelSize * modelSize * 4;
@@ -23,6 +24,7 @@ export function createLiveCamera(detect, {retryMs = 3000, timeoutMs = 15000} = {
   let current;
   let state = {status:'stopped'};
   let serial = 0;
+  const preview = createJpegPreview();
 
   function stop() {
     if (current) {
@@ -31,6 +33,7 @@ export function createLiveCamera(detect, {retryMs = 3000, timeoutMs = 15000} = {
       current.child?.kill('SIGKILL');
       current = undefined;
     }
+    preview.clear();
     state = {status:'stopped'};
   }
 
@@ -38,12 +41,14 @@ export function createLiveCamera(detect, {retryMs = 3000, timeoutMs = 15000} = {
     let buffer = Buffer.allocUnsafe(frameBytes);
     let position = 0;
     let closed = false;
+    const scale = `scale=${modelSize}:${modelSize}:force_original_aspect_ratio=decrease`;
+    const pad = `pad=${modelSize}:${modelSize}:0:0:color=0x727272`;
     const child = spawn('ffmpeg',[
       '-nostdin','-hide_banner','-loglevel','error', ...run.input,
-      '-map','0:v:0','-an','-sn','-dn','-filter_threads','1','-vf',
-      `fps=1,scale=${modelSize}:${modelSize}:force_original_aspect_ratio=decrease,pad=${modelSize}:${modelSize}:0:0:color=0x727272`,
-      '-pix_fmt','rgba','-threads','1','-f','rawvideo','pipe:1',
-    ],{stdio:['ignore','pipe','ignore'],windowsHide:true});
+      '-filter_complex_threads','1','-filter_complex',`[0:v]fps=6,${scale},split=2[preview][sample];[sample]fps=1,${pad}[analysis]`,
+      '-map','[analysis]','-an','-pix_fmt','rgba','-threads','1','-f','rawvideo','pipe:1',
+      '-map','[preview]','-an','-c:v','mjpeg','-q:v','7','-threads','1','-f','image2pipe','pipe:3',
+    ],{stdio:['ignore','pipe','ignore','pipe'],windowsHide:true});
     run.child = child;
 
     const watchdog = ()=>{
@@ -53,10 +58,13 @@ export function createLiveCamera(detect, {retryMs = 3000, timeoutMs = 15000} = {
     watchdog();
     child.on('error',()=>{});
     child.stdout.on('error',()=>child.kill('SIGKILL'));
+    child.stdio[3].on('error',()=>child.kill('SIGKILL'));
+    child.stdio[3].on('data',chunk=>{ if (current===run) preview.write(chunk); });
     child.on('close',()=>{
       closed = true;
       if (current!==run) return;
       clearTimeout(run.watchdog);
+      preview.clear();
       run.scene.reset();
       state = {status:'reconnecting',cameraKey:run.cameraKey};
       run.retry = setTimeout(()=>connect(run),retryMs);
@@ -96,7 +104,7 @@ export function createLiveCamera(detect, {retryMs = 3000, timeoutMs = 15000} = {
     connect(current);
   }
 
-  return {start,stop,snapshot(lastId) {
+  return {start,stop,subscribe:preview.subscribe,snapshot(lastId) {
     if (lastId!==false && state.frameId && String(state.frameId)!==lastId) return state;
     const {rgba,...metadata} = state;
     return metadata;

@@ -881,3 +881,135 @@ async function pollCalls() {
   setTimeout(pollCalls,3000);
 }
 pollCalls();
+
+const wallGrid=$('camera-wall-grid');
+const wallTiles=new Map();
+const wallPageSize=4;
+let wallPage=0;
+let wallPlan;
+
+function createWallTile(cameraId) {
+  const card=el('article',undefined,'camera-wall-tile');
+  const header=el('div',undefined,'camera-wall-title');
+  const name=el('strong');
+  const state=el('span');
+  header.append(name,state);
+  const body=el('div',undefined,'camera-wall-image');
+  const placeholder=el('span','Ожидание изображения');
+  const image=el('img');
+  image.alt='';
+  image.hidden=true;
+  const overlay=el('canvas');
+  overlay.width=overlay.height=modelSize;
+  overlay.hidden=true;
+  image.addEventListener('load',()=>{
+    if (!image.hasAttribute('src')) return;
+    if (image.naturalWidth && image.naturalHeight &&
+        (overlay.width!==image.naturalWidth || overlay.height!==image.naturalHeight)) {
+      overlay.width=image.naturalWidth;
+      overlay.height=image.naturalHeight;
+      body.style.aspectRatio=`${overlay.width}/${overlay.height}`;
+    }
+    image.hidden=false;
+    overlay.hidden=false;
+    placeholder.hidden=true;
+  });
+  image.addEventListener('error',()=>{
+    image.hidden=true;
+    overlay.hidden=true;
+    placeholder.hidden=false;
+  });
+  body.append(placeholder,image,overlay);
+  card.append(header,body);
+  const tile={id:cameraId,card,name,state,image,overlay,placeholder,expires:0};
+  wallTiles.set(cameraId,tile);
+  return tile;
+}
+
+function removeWallTile(id) {
+  const tile=wallTiles.get(id);
+  tile?.image.removeAttribute('src');
+  tile?.card.remove();
+  wallTiles.delete(id);
+}
+
+function drawWallLabels(tile,tasks) {
+  const context=tile.overlay.getContext('2d');
+  context.clearRect(0,0,tile.overlay.width,tile.overlay.height);
+  context.strokeStyle='#76e5b7';
+  context.font='bold 17px system-ui';
+  context.lineWidth=2;
+  for (const task of tasks) {
+    if (!task.region) continue;
+    const {left,top,right,bottom}=task.region;
+    const text=`Столик ${task.number ?? task.key.replace('observation-','#')}`;
+    const width=context.measureText(text).width+15;
+    const x=Math.max(0,Math.min(tile.overlay.width-width,Math.max(0,left*modelSize)));
+    const y=Math.max(0,top*modelSize-26);
+    if ($('camera-wall-boxes').checked) {
+      context.strokeRect(left*modelSize,top*modelSize,(right-left)*modelSize,(bottom-top)*modelSize);
+    }
+    context.fillStyle='#102a23';
+    context.fillRect(x,y,width,24);
+    context.fillStyle='#8cf2c5';
+    context.fillText(text,x+7,y+17);
+  }
+}
+
+function drawCameraWall() {
+  const feeds=wallPlan?.cameras ?? [];
+  const lastPage=Math.max(0,Math.ceil(feeds.length/wallPageSize)-1);
+  wallPage=Math.min(lastPage,wallPage);
+  const shown=feeds.slice(wallPage*wallPageSize,(wallPage+1)*wallPageSize);
+  $('camera-wall').hidden=feeds.length===0;
+  $('camera-wall-prev').hidden=wallPage===0;
+  $('camera-wall-next').hidden=wallPage>=lastPage;
+  const responsible=wallPlan?.tables.filter(table=>table.ownerId).length ?? 0;
+  $('camera-wall-summary').textContent=`${responsible} столиков распределено · показано камер: ${shown.length} из ${feeds.length}`;
+  const visible=new Set(shown.map(feed=>feed.id));
+  for (const id of wallTiles.keys()) if (!visible.has(id)) removeWallTile(id);
+  for (const camera of shown) {
+    const tile=wallTiles.get(camera.id) ?? createWallTile(camera.id);
+    if (!tile.card.isConnected) wallGrid.append(tile.card);
+    const tasks=wallPlan.assignments.find(item=>item.cameraId===camera.id)?.tables ?? [];
+    tile.name.textContent=camera.name;
+    const available=camera.status==='live' || camera.status==='analysis-error';
+    const readable={live:`Назначено: ${tasks.length}`,'analysis-error':'Ошибка анализа',connecting:'Подключение',
+      reconnecting:'Камера недоступна',stopped:'Остановлена'};
+    tile.state.textContent=readable[camera.status] ?? 'Ожидание';
+    tile.placeholder.textContent=available?'Ожидание изображения':readable[camera.status] ?? 'Ожидание';
+    if (!available) {
+      tile.image.removeAttribute('src');
+      tile.image.hidden=tile.overlay.hidden=true;
+      tile.placeholder.hidden=false;
+      tile.expires=0;
+    } else if (Date.now()>=tile.expires) {
+      tile.image.src='/api/camera/preview?'+new URLSearchParams({camera:camera.id,t:String(Date.now())});
+      tile.expires=Date.now()+28000;
+    }
+    drawWallLabels(tile,tasks);
+  }
+}
+
+$('camera-wall-prev').onclick=()=>{ wallPage--; drawCameraWall(); };
+$('camera-wall-next').onclick=()=>{ wallPage++; drawCameraWall(); };
+$('camera-wall-boxes').onchange=drawCameraWall;
+
+function clearCameraWall() {
+  for (const id of wallTiles.keys()) removeWallTile(id);
+}
+window.addEventListener('hashchange',()=>{ if (location.hash!=='#camera') clearCameraWall(); });
+document.addEventListener('visibilitychange',()=>{ if (document.hidden) clearCameraWall(); });
+async function pollCameraWall() {
+  if (!$('camera').hidden && !document.hidden) {
+    try {
+      wallPlan=await api('fusion');
+      if (!$('camera').hidden && !document.hidden) drawCameraWall();
+    } catch {
+      $('camera-wall-summary').textContent='Связь с RESTO потеряна.';
+      clearCameraWall();
+    }
+  }
+  setTimeout(pollCameraWall,1000);
+}
+pollCameraWall();

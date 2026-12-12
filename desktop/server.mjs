@@ -252,6 +252,11 @@ export function createApp(databasePath,{camera} = {}) {
         const {tableId} = await body(req);
         db.prepare('DELETE FROM table_zones WHERE table_id=?').run(positive(tableId,Number.MAX_SAFE_INTEGER));
         json(res,200,rows(db));
+      } else if (req.method === 'GET' && path === '/api/camera/preview') {
+        if (!cameraId || !live || live.snapshot(false).status==='stopped') {
+          return json(res,404,{error:'Камера не запущена.'});
+        }
+        if (!live.subscribe(res)) return json(res,429,{error:'Слишком много просмотров.'});
       } else if (req.method === 'GET' && path === '/api/camera/live') {
         const since = query.get('metadata')==='1' ? false : query.get('after');
         const snapshot=live?.snapshot(since) ?? {status:'stopped'};

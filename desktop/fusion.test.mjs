@@ -45,3 +45,12 @@ test('central assignment retains a stable owner, divides similar views and fails
   assert.deepEqual(plan.tables.map(item=>item.ownerId),['B',null]);
   assert.deepEqual(plan.tables[0].backups,['A']);
 });
+
+test('a table clipped by the edge of one feed merges with the matching wider view',()=>{
+  const a=feed('A',identity,[],[{left:.74,right:.98,top:.63,bottom:.77}]);
+  const narrowed=cameraTransform(corners.map(([x,y])=>[x,y,x*.8,y]));
+  const b=feed('B',narrowed,[],[{left:.925,right:1,top:.63,bottom:.77}]);
+  const result=fuseTables([a,b]);
+  assert.equal(result.tables.length,1);
+  assert.deepEqual(result.tables[0].seenBy,['A','B']);
+});

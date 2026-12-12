@@ -48,6 +48,17 @@
       </section>
       <section id="camera" class="page" hidden>
         <header class="heading"><div><h1>Камеры</h1><p>Запись тестового клипа и просмотр локального видео</p></div><label class="button primary" for="video-file">Открыть видео <span>＋</span></label><input id="video-file" type="file" accept="video/*" class="visually-hidden"></header>
+        <section id="camera-wall" class="panel camera-wall" hidden>
+          <div class="panel-head">
+            <div><h2>Камеры в работе</h2><p id="camera-wall-summary" class="hint" role="status"></p></div>
+            <div class="actions">
+              <label><input id="camera-wall-boxes" type="checkbox"> Рамки</label>
+              <button id="camera-wall-prev" type="button" hidden>Назад</button>
+              <button id="camera-wall-next" type="button" hidden>Дальше</button>
+            </div>
+          </div>
+          <div id="camera-wall-grid" class="content camera-wall-grid"></div>
+        </section>
         <div class="camera-grid">
           <article class="panel">
             <div class="panel-head"><h2>Просмотр видео</h2><span id="media-state" class="pill">Нет источника</span></div>

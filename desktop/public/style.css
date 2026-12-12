@@ -55,3 +55,13 @@ dialog{border:1px solid var(--edge);border-radius:14px;color:var(--text);backgro
 
 #fusion-canvas,#calibration-canvas{display:block;width:min(100%,520px);height:auto;background:#111a24;border:1px solid var(--edge);border-radius:8px;margin:12px auto}
 #calibration-canvas{cursor:crosshair}
+
+.camera-wall{margin-bottom:18px}
+.camera-wall-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.camera-wall-tile{min-width:0;border:1px solid var(--edge);border-radius:10px;overflow:hidden;background:#101923}
+.camera-wall-title{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 11px}
+.camera-wall-title span{color:var(--muted);font-size:.8rem}
+.camera-wall-image{position:relative;aspect-ratio:1;background:#0b1118;display:grid;place-items:center;color:var(--muted)}
+.camera-wall-image img,.camera-wall-image canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.camera-wall-image canvas{pointer-events:none}
+@media(max-width:620px){.camera-wall-grid{grid-template-columns:1fr}}
