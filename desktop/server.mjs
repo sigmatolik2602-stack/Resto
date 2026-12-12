@@ -1,9 +1,9 @@
 import { createServer } from 'node:http';
-import { mkdirSync, createReadStream } from 'node:fs';
+import { existsSync, mkdirSync, createReadStream } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import { dirname, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { openStore, now, rows, visitReport } from './store.mjs';
 import { record } from './camera.mjs';
 import { createVision, size } from './vision.mjs';
@@ -71,7 +71,9 @@ function mutate(db, path, data) {
 export function createApp(databasePath) {
   const db = openStore(databasePath);
   let recording = false;
-  const detect = createVision(resolve(dirname(databasePath),modelFile));
+  const localModel = resolve(dirname(databasePath),modelFile);
+  const bundledModel = new URL(`../models/${modelFile}`,import.meta.url);
+  const detect = createVision(existsSync(localModel) ? localModel : fileURLToPath(bundledModel));
   const server = createServer(async (req,res) => {
     const allowed = /^127\.0\.0\.1(?::\d+)?$/;
     if (!allowed.test(req.headers.host ?? '') ||
