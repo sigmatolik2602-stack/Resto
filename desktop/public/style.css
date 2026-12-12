@@ -65,3 +65,6 @@ dialog{border:1px solid var(--edge);border-radius:14px;color:var(--text);backgro
 .camera-wall-image img,.camera-wall-image canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 .camera-wall-image canvas{pointer-events:none}
 @media(max-width:620px){.camera-wall-grid{grid-template-columns:1fr}}
+
+#camera-chair-help{padding:0 16px}
+.camera-wall-grid.editing-chairs canvas{pointer-events:auto;cursor:crosshair}

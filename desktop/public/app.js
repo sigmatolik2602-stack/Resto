@@ -922,6 +922,7 @@ function createWallTile(cameraId) {
   body.append(placeholder,image,overlay);
   card.append(header,body);
   const tile={id:cameraId,card,name,state,image,overlay,placeholder,expires:0};
+  overlay.addEventListener('click',event=>markChair(tile,event));
   wallTiles.set(cameraId,tile);
   return tile;
 }
@@ -933,7 +934,25 @@ function removeWallTile(id) {
   wallTiles.delete(id);
 }
 
-function drawWallLabels(tile,tasks) {
+async function markChair(tile,event) {
+  if (!$('camera-wall-chairs').checked || tile.image.hidden || tile.savingMarker) return;
+  const bounds=tile.overlay.getBoundingClientRect();
+  const x=(event.clientX-bounds.left)/bounds.width*tile.overlay.width/modelSize;
+  const y=(event.clientY-bounds.top)/bounds.height*tile.overlay.height/modelSize;
+  if (x<0 || x>1 || y<0 || y>1) return;
+  const points=wallPlan?.markers?.[tile.id] ?? [];
+  const match=points.map(point=>({point,distance:Math.hypot(point.x-x,point.y-y)}))
+    .filter(item=>item.distance<=.025).sort((a,b)=>a.distance-b.distance)[0];
+  tile.savingMarker=true;
+  try {
+    const markers=await api('camera/chairs?camera='+encodeURIComponent(tile.id),match ? {removeId:match.point.id} : {x,y});
+    if (wallPlan?.markers) wallPlan.markers[tile.id]=markers;
+    drawCameraWall();
+  } catch(error) { errorText('alert',error.message); }
+  finally { tile.savingMarker=false; }
+}
+
+function drawWallLabels(tile,tasks,markers) {
   const context=tile.overlay.getContext('2d');
   context.clearRect(0,0,tile.overlay.width,tile.overlay.height);
   context.strokeStyle='#76e5b7';
@@ -954,6 +973,14 @@ function drawWallLabels(tile,tasks) {
     context.fillStyle='#8cf2c5';
     context.fillText(text,x+7,y+17);
   }
+  for (const marker of markers) {
+    context.beginPath();
+    context.arc(marker.x*modelSize,marker.y*modelSize,7,0,Math.PI*2);
+    context.fillStyle=marker.personNearby?'#76e5b7':'#fbc96e';
+    context.fill();
+    context.strokeStyle='#17202a';
+    context.stroke();
+  }
 }
 
 function drawCameraWall() {
@@ -965,7 +992,12 @@ function drawCameraWall() {
   $('camera-wall-prev').hidden=wallPage===0;
   $('camera-wall-next').hidden=wallPage>=lastPage;
   const responsible=wallPlan?.tables.filter(table=>table.ownerId).length ?? 0;
-  $('camera-wall-summary').textContent=`${responsible} столиков распределено · показано камер: ${shown.length} из ${feeds.length}`;
+  $('camera-wall-summary').textContent=wallPlan?.collecting ?
+    `Собираем наблюдения. Ожидаем: ${wallPlan.waiting.join(', ')}` :
+    `${responsible} столиков распределено · показано камер: ${shown.length} из ${feeds.length}`;
+  const marking=$('camera-wall-chairs').checked;
+  $('camera-chair-help').hidden=!marking;
+  wallGrid.classList.toggle('editing-chairs',marking);
   const visible=new Set(shown.map(feed=>feed.id));
   for (const id of wallTiles.keys()) if (!visible.has(id)) removeWallTile(id);
   for (const camera of shown) {
@@ -974,7 +1006,7 @@ function drawCameraWall() {
     const tasks=wallPlan.assignments.find(item=>item.cameraId===camera.id)?.tables ?? [];
     tile.name.textContent=camera.name;
     const available=camera.status==='live' || camera.status==='analysis-error';
-    const readable={live:`Назначено: ${tasks.length}`,'analysis-error':'Ошибка анализа',connecting:'Подключение',
+    const readable={live:`Найдено: ${wallPlan.assignments.find(item=>item.cameraId===camera.id)?.observed ?? 0} · назн.: ${tasks.length}`,'analysis-error':'Ошибка анализа',connecting:'Подключение',
       reconnecting:'Камера недоступна',stopped:'Остановлена'};
     tile.state.textContent=readable[camera.status] ?? 'Ожидание';
     tile.placeholder.textContent=available?'Ожидание изображения':readable[camera.status] ?? 'Ожидание';
@@ -987,13 +1019,14 @@ function drawCameraWall() {
       tile.image.src='/api/camera/preview?'+new URLSearchParams({camera:camera.id,t:String(Date.now())});
       tile.expires=Date.now()+28000;
     }
-    drawWallLabels(tile,tasks);
+    drawWallLabels(tile,tasks,wallPlan.markers?.[camera.id] ?? []);
   }
 }
 
 $('camera-wall-prev').onclick=()=>{ wallPage--; drawCameraWall(); };
 $('camera-wall-next').onclick=()=>{ wallPage++; drawCameraWall(); };
 $('camera-wall-boxes').onchange=drawCameraWall;
+$('camera-wall-chairs').onchange=drawCameraWall;
 
 function clearCameraWall() {
   for (const id of wallTiles.keys()) removeWallTile(id);

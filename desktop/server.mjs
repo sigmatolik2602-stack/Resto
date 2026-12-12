@@ -76,12 +76,12 @@ function mutate(db, path, data) {
 }
 
 function floorPlan(db,live,requestedCamera) {
-  const {status='stopped',cameraKey,proposals = []} = live?.snapshot(false) ?? {};
+  const {status='stopped',cameraKey,proposals = [],samples=0} = live?.snapshot(false) ?? {};
   const selected = cameraKey ?? requestedCamera ?? db.prepare('SELECT camera_key FROM table_zones ORDER BY rowid DESC LIMIT 1').get()?.camera_key;
   const zones = db.prepare(`SELECT z.table_id,z.left,z.top,z.right,z.bottom,t.number,t.hall,t.capacity
     FROM table_zones z JOIN tables t ON t.id=z.table_id
     WHERE z.camera_key=? ORDER BY t.hall,t.number`).all(selected ?? '');
-  return {status,zones:zones.map(zone=>({...zone,observed:proposals.some(box=>overlap(box,zone)>=0.55)})),proposals:proposals.filter(box=>!zones.some(zone=>overlap(box,zone)>=0.55))};
+  return {status,samples,observed:proposals.length,zones:zones.map(zone=>({...zone,observed:proposals.some(box=>overlap(box,zone)>=0.55)})),proposals:proposals.filter(box=>!zones.some(zone=>overlap(box,zone)>=0.55))};
 }
 
 function bindZone(db,live,data) {
@@ -106,6 +106,15 @@ function bindZone(db,live,data) {
     db.exec('ROLLBACK');
     throw error;
   }
+}
+
+function cameraChairs(db,id,live) {
+  const snapshot=live?.snapshot(false);
+  const people=snapshot?.status==='live' ? snapshot.detections.filter(item=>item.category==='Человек') : [];
+  return db.prepare('SELECT id,x,y FROM chair_markers WHERE camera_key=? ORDER BY id').all(id)
+    .map(marker=>({...marker,personNearby:people.some(box=>
+      marker.x*size>=box.left-8 && marker.x*size<=box.right+8 &&
+      marker.y*size>=(box.top+box.bottom)/2 && marker.y*size<=box.bottom+12)}));
 }
 
 export function createApp(databasePath,{camera} = {}) {
@@ -135,7 +144,9 @@ export function createApp(databasePath,{camera} = {}) {
       return {...item,...floorPlan(db,cameras.get(item.id),item.id),
         room:saved?.room,matrix:saved ? JSON.parse(saved.matrix) : null};
     });
-    return {...coordinate(fuseTables(feeds),feeds),cameras:cameras.list()};
+    const plan=coordinate(fuseTables(feeds),feeds);
+    const markers=Object.fromEntries(feeds.map(feed=>[feed.id,cameraChairs(db,feed.id,cameras.get(feed.id))]));
+    return {...plan,cameras:cameras.list(),markers};
   }
   const coordinationTimer=setInterval(coordination,1500);
   coordinationTimer.unref();
@@ -252,6 +263,23 @@ export function createApp(databasePath,{camera} = {}) {
         const {tableId} = await body(req);
         db.prepare('DELETE FROM table_zones WHERE table_id=?').run(positive(tableId,Number.MAX_SAFE_INTEGER));
         json(res,200,rows(db));
+      } else if (req.method === 'POST' && path === '/api/camera/chairs') {
+        if (!cameraId || !live || live.snapshot(false).status!=='live') {
+          return json(res,409,{error:'Для разметки нужен текущий кадр камеры.'});
+        }
+        const {x,y,removeId}=await body(req);
+        if (removeId!==undefined) {
+          db.prepare('DELETE FROM chair_markers WHERE id=? AND camera_key=?')
+            .run(positive(removeId,Number.MAX_SAFE_INTEGER),cameraId);
+        } else {
+          if (![x,y].every(value=>Number.isFinite(value) && value>=0 && value<=1)) {
+            return json(res,400,{error:'Точка должна находиться на кадре.'});
+          }
+          const {n}=db.prepare('SELECT COUNT(*) AS n FROM chair_markers WHERE camera_key=?').get(cameraId);
+          if (n>=250) return json(res,409,{error:'Достигнут предел точек на камере.'});
+          db.prepare('INSERT INTO chair_markers(camera_key,x,y) VALUES (?,?,?)').run(cameraId,x,y);
+        }
+        json(res,200,cameraChairs(db,cameraId,live));
       } else if (req.method === 'GET' && path === '/api/camera/preview') {
         if (!cameraId || !live || live.snapshot(false).status==='stopped') {
           return json(res,404,{error:'Камера не запущена.'});

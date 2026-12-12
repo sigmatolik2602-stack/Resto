@@ -8,6 +8,7 @@
   },
   "scripts": {
     "start": "node desktop/server.mjs",
+    "dev": "node --watch desktop/server.mjs",
     "test": "node --test desktop/*.test.mjs",
     "model:download": "node desktop/download-model.mjs"
   },

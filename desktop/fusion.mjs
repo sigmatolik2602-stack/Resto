@@ -96,13 +96,50 @@ export function fuseTables(feeds,radius=0.035) {
   return {tables,unmapped,ambiguous};
 }
 
-// Assignment is reconciled from the entire room at once. A saved zone guides
-// geometry, but only fresh observations may be responsible for a table.
+// Every transfer path reduces the squared camera loads. Intermediate cameras
+// can exchange tables, so a one-way greedy assignment cannot strand capacity.
+function balanceOwnership(entries,loads) {
+  for (;;) {
+    let move;
+    const busiest=[...loads.keys()].sort((a,b)=>loads.get(b)-loads.get(a));
+    for (const source of busiest) {
+      const paths=new Map([[source,[]]]);
+      const queue=[source];
+      for (const camera of queue) {
+        for (const entry of entries.filter(item=>item.owner?.cameraId===camera)) {
+          for (const target of entry.live) {
+            if (paths.has(target.cameraId)) continue;
+            const path=[...paths.get(camera),{entry,target}];
+            paths.set(target.cameraId,path);
+            queue.push(target.cameraId);
+            if (loads.get(source)-loads.get(target.cameraId)>1 &&
+                (!move || loads.get(source)-loads.get(target.cameraId)>move.gap)) {
+              move={path,source,target:target.cameraId,gap:loads.get(source)-loads.get(target.cameraId)};
+            }
+          }
+        }
+      }
+    }
+    if (!move) return;
+    for (const {entry,target} of move.path.reverse()) entry.owner=target;
+    loads.set(move.source,loads.get(move.source)-1);
+    loads.set(move.target,loads.get(move.target)+1);
+  }
+}
+
 export function createCameraCoordinator(radius=0.035) {
   let previous=[];
   let sequence=0;
-  return function assign(plan,feeds) {
-    const activeLoads=new Map(feeds.map(feed=>[feed.id,0]));
+  let topology='';
+  let gatheringSince=0;
+  return function assign(plan,feeds,at=Date.now()) {
+    const active=feeds.filter(feed=>feed.status!=='stopped');
+    const signature=active.map(feed=>feed.id).sort().join(',');
+    if (signature!==topology) { topology=signature; gatheringSince=at; }
+    const waiting=active.filter(feed=>feed.status==='connecting' ||
+      (feed.status==='live' && Number.isFinite(feed.samples) && feed.samples<3));
+    const collecting=waiting.length>0 && at-gatheringSince<12000;
+    const loads=new Map(feeds.map(feed=>[feed.id,0]));
     const used=new Set();
     const entries=plan.tables.map(table=>{
       const nearby=previous.filter(candidate=>!used.has(candidate.key) && candidate.room===table.room &&
@@ -111,31 +148,24 @@ export function createCameraCoordinator(radius=0.035) {
       const prior=nearby.length===1 ? nearby[0] : undefined;
       const key=prior?.key ?? (table.tableId===null ? 'observation-'+(++sequence) : 'table-'+table.tableId);
       used.add(key);
-      const live=table.views.filter(view=>view.live);
-      const bestArea=Math.max(0,...live.map(view=>view.area));
-      const acceptable=live.filter(view=>view.area>=bestArea*.72);
-      const incumbent=acceptable.find(view=>view.cameraId===prior?.ownerId);
-      return {table,key,live,acceptable,incumbent};
+      const live=collecting ? [] : table.views.filter(view=>view.live);
+      const owner=live.find(view=>view.cameraId===prior?.ownerId);
+      if (owner) loads.set(owner.cameraId,loads.get(owner.cameraId)+1);
+      return {table,key,live,owner};
     });
-    // Count retained assignments first so new tasks see each camera's actual load.
-    for (const entry of entries) {
-      if (entry.incumbent) {
-        const id=entry.incumbent.cameraId;
-        activeLoads.set(id,(activeLoads.get(id) ?? 0)+1);
-      }
+    for (const entry of [...entries].sort((a,b)=>a.live.length-b.live.length)) {
+      if (entry.owner || !entry.live.length) continue;
+      entry.owner=[...entry.live].sort((a,b)=>loads.get(a.cameraId)-loads.get(b.cameraId) ||
+        b.area-a.area || a.cameraId.localeCompare(b.cameraId))[0];
+      loads.set(entry.owner.cameraId,loads.get(entry.owner.cameraId)+1);
     }
-    const dispatched=new Map();
-    for (const {table,key,live,acceptable,incumbent} of [...entries].sort((a,b)=>a.acceptable.length-b.acceptable.length)) {
-      const owner=incumbent ?? acceptable.sort((a,b)=>(activeLoads.get(a.cameraId) ?? 0)-
-        (activeLoads.get(b.cameraId) ?? 0) || b.area-a.area || a.cameraId.localeCompare(b.cameraId))[0];
-      if (owner && !incumbent) activeLoads.set(owner.cameraId,(activeLoads.get(owner.cameraId) ?? 0)+1);
-      dispatched.set(key,{...table,key,ownerId:owner?.cameraId ?? null,camera:owner?.camera ?? null,live:Boolean(owner),
-        region:owner?.region ?? null,backups:live.filter(view=>view.cameraId!==owner?.cameraId).map(view=>view.camera)});
-    }
-    const tables=entries.map(entry=>dispatched.get(entry.key));
-    previous=tables;
-    return {...plan,tables,assignments:feeds.map(feed=>({
-      cameraId:feed.id,name:feed.name,status:feed.status,
+    balanceOwnership(entries,loads);
+    const tables=entries.map(({table,key,live,owner})=>({...table,key,ownerId:owner?.cameraId ?? null,
+      camera:owner?.camera ?? null,live:Boolean(owner),region:owner?.region ?? null,
+      backups:live.filter(view=>view.cameraId!==owner?.cameraId).map(view=>view.camera)}));
+    if (!collecting) previous=tables;
+    return {...plan,tables,collecting,waiting:waiting.map(feed=>feed.name),assignments:feeds.map(feed=>({
+      cameraId:feed.id,name:feed.name,status:feed.status,observed:feed.observed ?? 0,
       tables:tables.filter(table=>table.ownerId===feed.id).map(({key,number,room,region})=>({key,number,room,region})),
     }))};
   };

@@ -66,6 +66,7 @@ export function createLiveCamera(detect, {retryMs = 3000, timeoutMs = 15000} = {
       clearTimeout(run.watchdog);
       preview.clear();
       run.scene.reset();
+      run.samples=0;
       state = {status:'reconnecting',cameraKey:run.cameraKey};
       run.retry = setTimeout(()=>connect(run),retryMs);
     });
@@ -87,7 +88,7 @@ export function createLiveCamera(detect, {retryMs = 3000, timeoutMs = 15000} = {
         run.analyzing = true;
         Promise.resolve().then(()=>detect(frame)).then(({detections,inferenceMs})=>{
           if (current!==run || closed) return;
-          state = {status:'live',cameraKey:run.cameraKey,proposals:run.scene.observe(detections),frameId:++serial,capturedAt,inferenceMs,detections,rgba:frame.toString('base64')};
+          state = {status:'live',samples:++run.samples,cameraKey:run.cameraKey,proposals:run.scene.observe(detections),frameId:++serial,capturedAt,inferenceMs,detections,rgba:frame.toString('base64')};
         }).catch(()=>{
           if (current===run && !closed) state = {status:'analysis-error',cameraKey:run.cameraKey};
         }).finally(()=>{run.analyzing=false;});
@@ -99,7 +100,7 @@ export function createLiveCamera(detect, {retryMs = 3000, timeoutMs = 15000} = {
     const input = cameraInput(source);
     stop();
     const cameraKey = cameraIdentity(source);
-    current = {input,cameraKey,scene:createFurnitureScene(),analyzing:false};
+    current = {input,cameraKey,scene:createFurnitureScene(),analyzing:false,samples:0};
     state = {status:'connecting',cameraKey};
     connect(current);
   }

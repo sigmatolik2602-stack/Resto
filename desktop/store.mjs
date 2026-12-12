@@ -56,6 +56,11 @@ export function openStore(path) {
     CREATE TABLE IF NOT EXISTS camera_calibrations (
       camera_key TEXT PRIMARY KEY, name TEXT NOT NULL, room TEXT NOT NULL, matrix TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS chair_markers (
+      id INTEGER PRIMARY KEY, camera_key TEXT NOT NULL,
+      x REAL NOT NULL CHECK(x BETWEEN 0 AND 1), y REAL NOT NULL CHECK(y BETWEEN 0 AND 1)
+    );
+    CREATE INDEX IF NOT EXISTS chair_markers_camera ON chair_markers(camera_key);
     CREATE TABLE IF NOT EXISTS table_zones (
       table_id INTEGER PRIMARY KEY REFERENCES tables(id) ON DELETE CASCADE,
       camera_key TEXT NOT NULL, left REAL NOT NULL, top REAL NOT NULL,

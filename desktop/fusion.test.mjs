@@ -40,7 +40,7 @@ test('central assignment retains a stable owner, divides similar views and fails
   assert.deepEqual(plan.tables.map(item=>item.ownerId),['A','B']);
   assert.equal(plan.assignments[0].tables.length,1);
   plan=assign({tables:[make(1,false),make(2)]},feeds);
-  assert.deepEqual(plan.tables.map(item=>item.ownerId),['B','B']);
+  assert.deepEqual(plan.tables.map(item=>item.ownerId),['B','A']);
   plan=assign({tables:[make(1),make(2,false,false)]},feeds);
   assert.deepEqual(plan.tables.map(item=>item.ownerId),['B',null]);
   assert.deepEqual(plan.tables[0].backups,['A']);
@@ -53,4 +53,30 @@ test('a table clipped by the edge of one feed merges with the matching wider vie
   const result=fuseTables([a,b]);
   assert.equal(result.tables.length,1);
   assert.deepEqual(result.tables[0].seenBy,['A','B']);
+});
+
+test('coordination waits for startup and rebalances all shared tasks even with unequal projected sizes',()=>{
+  const assign=createCameraCoordinator();
+  const tables=Array.from({length:100},(_,index)=>({
+    room:'Зал',tableId:index+1,number:String(index+1),x:.1,y:.2,
+    views:[{cameraId:'A',camera:'A',area:.1,live:true},{cameraId:'B',camera:'B',area:.02,live:true}],
+  }));
+  const early=assign({tables},[{id:'A',name:'A',status:'live',samples:5},{id:'B',name:'B',status:'connecting'}],100);
+  assert.equal(early.collecting,true);
+  assert.ok(early.tables.every(table=>table.ownerId===null));
+  const ready=assign({tables},[{id:'A',name:'A',status:'live',samples:5},{id:'B',name:'B',status:'live',samples:3}],3200);
+  assert.equal(ready.collecting,false);
+  assert.deepEqual(ready.assignments.map(camera=>camera.tables.length),[50,50]);
+});
+
+test('a late useful camera can take over from existing assignments',()=>{
+  const assign=createCameraCoordinator();
+  const tables=Array.from({length:10},(_,i)=>({
+    room:'Зал',tableId:i+1,x:.1,y:.2,views:[{cameraId:'A',camera:'A',area:.1,live:true}],
+  }));
+  const a={id:'A',name:'A',status:'live',samples:5};
+  assert.equal(assign({tables},[a],1).assignments[0].tables.length,10);
+  const shared=tables.map(table=>({...table,views:[...table.views,{cameraId:'B',camera:'B',area:.02,live:true}]}));
+  const plan=assign({tables:shared},[a,{id:'B',name:'B',status:'live',samples:3}],100);
+  assert.deepEqual(plan.assignments.map(camera=>camera.tables.length),[5,5]);
 });
