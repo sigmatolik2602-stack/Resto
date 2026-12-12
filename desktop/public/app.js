@@ -1046,3 +1046,87 @@ async function pollCameraWall() {
   setTimeout(pollCameraWall,1000);
 }
 pollCameraWall();
+
+const pairDialog=$('pair-dialog');
+const pairForm=$('pair-form');
+let pairBusy=false;
+
+function pairOptions(select,items) {
+  select.replaceChildren(...items.map(([value,label])=>{
+    const option=el('option',label);
+    option.value=value;
+    return option;
+  }));
+}
+
+async function loadPairOptions() {
+  const {addresses,staff}=await api('mobile/pair');
+  pairOptions(pairForm.elements.address,addresses.map(address=>[address,address]));
+  pairOptions(pairForm.elements.staff,staff.map(person=>[person.id,person.name]));
+  $('pair-test-staff').hidden=staff.length!==0;
+  $('pair-submit').disabled=!staff.length || !addresses.length;
+  $('pair-status').textContent=!addresses.length?'Компьютер не получил локальный IP. Подключите его к Wi‑Fi.':
+    !staff.length?'Вы можете создать тестового сотрудника для проверки.':'';
+}
+
+$('pair-android').onclick=async()=>{
+  $('pair-code').value='';
+  $('pair-code-label').hidden=$('pair-copy').hidden=true;
+  $('pair-submit').disabled=true;
+  $('pair-status').textContent='Проверяю локальное подключение…';
+  pairDialog.showModal();
+  try { await loadPairOptions(); }
+  catch(error) { $('pair-status').textContent=error.message; }
+};
+$('pair-close').onclick=()=>pairDialog.close();
+pairDialog.addEventListener('close',()=>{ $('pair-code').value=''; });
+$('pair-test-staff').onclick=async()=>{
+  const add=$('pair-test-staff');
+  if (pairBusy) return;
+  pairBusy=true;
+  add.disabled=true;
+  try {
+    await api('staff',{name:'Тестовый официант',role:'waiter',phone:'',available:false});
+    await loadPairOptions();
+  } catch(error) { $('pair-status').textContent=error.message; }
+  finally { pairBusy=false; add.disabled=false; }
+};
+pairForm.addEventListener('submit',async event=>{
+  event.preventDefault();
+  if (pairBusy) return;
+  pairBusy=true;
+  $('pair-submit').disabled=true;
+  $('pair-status').textContent='Запускаю защищённое подключение…';
+  try {
+    const {code}=await api('mobile/pair',{address:pairForm.elements.address.value,staffId:Number(pairForm.elements.staff.value)});
+    if (!pairDialog.open) return;
+    $('pair-code').value=code;
+    $('pair-code-label').hidden=$('pair-copy').hidden=false;
+    $('pair-status').textContent='Вставьте этот код на первом экране Android 0.4.';
+  } catch(error) { $('pair-status').textContent=error.message; }
+  finally { pairBusy=false; $('pair-submit').disabled=false; }
+});
+$('pair-copy').onclick=async()=>{
+  try {
+    await navigator.clipboard.writeText($('pair-code').value);
+    $('pair-status').textContent='Код скопирован.';
+  } catch {
+    $('pair-code').select();
+    $('pair-status').textContent='Скопируйте выделенный код.';
+  }
+};
+
+$('download-demo').onclick=async()=>{
+  const button=$('download-demo');
+  button.disabled=true;
+  $('demo-video-status').textContent='Подготавливаю видео…';
+  try {
+    const {url}=await api('demo-video',{});
+    const link=el('a');
+    link.href=url;
+    link.download='restaurant-test-177s.mp4';
+    link.click();
+    $('demo-video-status').textContent='Теперь откройте файл из папки «Загрузки».';
+  } catch(error) { $('demo-video-status').textContent=error.message; }
+  finally { button.disabled=false; }
+};

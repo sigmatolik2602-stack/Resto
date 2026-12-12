@@ -37,4 +37,8 @@
     <string name="voice_staffing_eta15">Буду через 15 минут</string>
     <string name="voice_staffing_eta30">Буду через 30 минут</string>
     <string name="voice_staffing_no">Не могу выйти</string>
+    <string name="pairing_code">Код подключения RESTO</string>
+    <string name="pairing_hint">Подключите телефон к тому же Wi‑Fi. Возьмите код в RESTO Desktop через «Подключить Android».</string>
+    <string name="pairing_manual">Настроить адрес и токен вручную</string>
+    <string name="pairing_invalid">Проверьте, что скопировали код RESTO целиком.</string>
 </resources>

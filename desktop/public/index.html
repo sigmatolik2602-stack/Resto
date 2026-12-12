@@ -25,7 +25,7 @@
     <div class="local"><i></i>Локальная система</div>
   </aside>
   <main>
-    <header class="topbar"><span>Управление рестораном</span><button id="fullscreen" class="quiet">На весь экран</button></header>
+    <header class="topbar"><span>Управление рестораном</span><button id="pair-android" type="button">Подключить Android</button><button id="fullscreen" class="quiet">На весь экран</button></header>
     <div class="workspace">
       <p id="alert" role="alert" hidden></p>
       <article class="panel" id="voice-panel" hidden>
@@ -48,6 +48,7 @@
       </section>
       <section id="camera" class="page" hidden>
         <header class="heading"><div><h1>Камеры</h1><p>Запись тестового клипа и просмотр локального видео</p></div><label class="button primary" for="video-file">Открыть видео <span>＋</span></label><input id="video-file" type="file" accept="video/*" class="visually-hidden"></header>
+        <p><button id="download-demo" type="button">Скачать тестовое видео · 2:57</button> <span id="demo-video-status" role="status"></span></p>
         <section id="camera-wall" class="panel camera-wall" hidden>
           <div class="panel-head">
             <div><h2>Камеры в работе</h2><p id="camera-wall-summary" class="hint" role="status"></p></div>
@@ -195,6 +196,22 @@
       </section>
     </div>
   </main>
+  <dialog id="pair-dialog">
+    <form id="pair-form" class="stack">
+      <h2>Подключить Android</h2>
+      <p class="hint">Телефон и компьютер должны быть в одной сети Wi‑Fi. Код предназначен только для выбранного сотрудника.</p>
+      <label>Сотрудник<select name="staff" required></select></label>
+      <label>Локальный адрес компьютера<select name="address" required></select></label>
+      <button id="pair-test-staff" type="button" hidden>Добавить тестового официанта</button>
+      <p id="pair-status" role="status"></p>
+      <label id="pair-code-label" hidden>Код для Android<input id="pair-code" readonly autocomplete="off" spellcheck="false"></label>
+      <div class="actions">
+        <button id="pair-close" type="button">Закрыть</button>
+        <button id="pair-copy" type="button" hidden>Скопировать код</button>
+        <button id="pair-submit" class="primary" type="submit">Получить код</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="editor"><form id="editor-form" class="stack"><h2 id="editor-title"></h2><div id="fields" class="stack"></div><p id="editor-error" role="alert" hidden></p><div class="actions"><button id="close-editor" type="button">Отмена</button><button type="submit" class="primary">Сохранить</button></div></form></dialog>
 </body>
 </html>

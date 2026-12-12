@@ -30,7 +30,7 @@ final class Session {
         return generator.generateKey();
     }
 
-    void save(String server, String token) throws Exception {
+    void save(String server, String token, String pin) throws Exception {
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE, key());
         byte[] encrypted = cipher.doFinal(token.getBytes(StandardCharsets.UTF_8));
@@ -38,7 +38,7 @@ final class Session {
         byte[] record = ByteBuffer.allocate(1 + iv.length + encrypted.length)
             .put((byte) iv.length).put(iv).put(encrypted).array();
         if (!prefs.edit().clear().putString("server",server)
-            .putString("credential",Base64.encodeToString(record,Base64.NO_WRAP)).commit()) {
+            .putString("pin",pin).putString("credential",Base64.encodeToString(record,Base64.NO_WRAP)).commit()) {
             throw new java.io.IOException("Cannot save device credentials");
         }
     }

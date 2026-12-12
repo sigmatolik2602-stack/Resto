@@ -1,6 +1,8 @@
+import { demoPath, prepareDemoVideo } from './demo-video.mjs';
+import { createLanPairing, pairingAddresses } from './pairing.mjs';
 import { createServer } from 'node:http';
 import { existsSync, mkdirSync, createReadStream } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -119,6 +121,7 @@ function cameraChairs(db,id,live) {
 
 export function createApp(databasePath,{camera} = {}) {
   const db = openStore(databasePath);
+  const pairing=createLanPairing(databasePath,db);
   let recording = false;
   const localModel = resolve(dirname(databasePath),modelFile);
   const bundledModel = new URL(`../models/${modelFile}`,import.meta.url);
@@ -170,6 +173,22 @@ export function createApp(databasePath,{camera} = {}) {
         const [name,type] = assets[path];
         const content = await readFile(new URL(`./public/${name}`,import.meta.url));
         res.writeHead(200,{'Content-Type':`${type}; charset=utf-8`}).end(content);
+      } else if (req.method === 'POST' && path === '/api/demo-video') {
+        await body(req);
+        await prepareDemoVideo();
+        json(res,200,{url:'/demo-video.mp4'});
+      } else if (req.method === 'GET' && path === '/demo-video.mp4') {
+        const info=await stat(demoPath).catch(()=>null);
+        if (!info?.isFile()) return json(res,404,{error:'Тестовый ролик ещё не загружен.'});
+        res.writeHead(200,{'Content-Type':'video/mp4','Content-Length':info.size,
+          'Content-Disposition':'attachment; filename="restaurant-test-177s.mp4"'});
+        await pipeline(createReadStream(demoPath),res);
+      } else if (req.method === 'GET' && path === '/api/mobile/pair') {
+        json(res,200,{addresses:pairingAddresses(),staff:staffState(db).staff.filter(person=>!person.suspended_at)
+          .map(({id,name})=>({id,name}))});
+      } else if (req.method === 'POST' && path === '/api/mobile/pair') {
+        const data=await body(req);
+        json(res,200,{code:await pairing.issue(data.address,positive(data.staffId,Number.MAX_SAFE_INTEGER))});
       } else if (req.method === 'GET' && path === '/api/state') {
         json(res,200,rows(db));
       } else if (req.method === 'GET' && path === '/api/reports/visits') {
@@ -329,7 +348,8 @@ export function createApp(databasePath,{camera} = {}) {
       json(res,400,{error:error.code || error instanceof SyntaxError ? 'Не удалось обработать запрос.' : error.message});
     }
   });
-  server.once('close',()=>{ clearInterval(plannerTimer); clearInterval(coordinationTimer); cameras.close(); db.close(); });
+  server.once('listening',()=>{ pairing.restore(); });
+  server.once('close',()=>{ pairing.close(); clearInterval(plannerTimer); clearInterval(coordinationTimer); cameras.close(); db.close(); });
   return server;
 }
 

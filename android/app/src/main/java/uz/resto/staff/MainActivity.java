@@ -56,7 +56,7 @@ public final class MainActivity extends Activity {
         try {
             String saved = session.token();
             if (saved != null) {
-                api = new Api(prefs.getString("server",""),saved);
+                api = new Api(prefs.getString("server",""),saved,prefs.getString("pin",null));
                 tables = new JSONArray(prefs.getString("tables","[]"));
                 drafts = new JSONArray(prefs.getString("drafts","[]"));
                 canPay = prefs.getBoolean("canPay",false);
@@ -136,37 +136,62 @@ public final class MainActivity extends Activity {
         LinearLayout root = page();
         add(root,label("RESTO",32,true,text),8);
         add(root,label(getString(R.string.connection_setup),19,true,text),18);
+        EditText pairing = new EditText(this);
+        pairing.setSingleLine();
+        pairing.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        pairing.setHint(R.string.pairing_code);
+        pairing.setTextColor(text);
+        pairing.setHintTextColor(muted);
+        add(root,pairing,10);
+        add(root,label(getString(R.string.pairing_hint),14,false,muted),14);
+        LinearLayout manual = new LinearLayout(this);
+        manual.setOrientation(LinearLayout.VERTICAL);
+        manual.setVisibility(View.GONE);
+        add(root,button(R.string.pairing_manual,false,()->manual.setVisibility(
+            manual.getVisibility()==View.VISIBLE ? View.GONE : View.VISIBLE)),10);
+        add(root,manual,0);
         EditText address = new EditText(this);
         address.setSingleLine();
         address.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         address.setHint(R.string.server_url);
         address.setTextColor(text);
         address.setHintTextColor(muted);
-        add(root,address,12);
+        add(manual,address,12);
         EditText credential = new EditText(this);
         credential.setSingleLine();
         credential.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         credential.setHint(R.string.device_token);
         credential.setTextColor(text);
         credential.setHintTextColor(muted);
-        add(root,credential,18);
+        add(manual,credential,18);
         status = label("",14,false,muted);
-        Button connect = button(R.string.connect,true,()->authenticate(address.getText().toString().trim(),
-            credential.getText().toString().trim()));
+        Button connect = button(R.string.connect,true,()->{
+            String code=pairing.getText().toString().trim();
+            if (code.isEmpty()) {
+                authenticate(address.getText().toString().trim(),credential.getText().toString().trim(),null);
+                return;
+            }
+            try {
+                if (!code.startsWith("RESTO1.") || code.length()>512) throw new IllegalArgumentException();
+                byte[] bytes=android.util.Base64.decode(code.substring(7),android.util.Base64.URL_SAFE | android.util.Base64.NO_WRAP);
+                JSONObject payload=new JSONObject(new String(bytes,java.nio.charset.StandardCharsets.UTF_8));
+                authenticate(payload.getString("url"),payload.getString("token"),payload.getString("pin"));
+            } catch(Exception invalid) { status.setText(R.string.pairing_invalid); }
+        });
         add(root,connect,12);
         add(root,status,0);
     }
 
-    private void authenticate(String address, String credential) {
+    private void authenticate(String address, String credential, String pin) {
         if (busy) return;
         busy = true;
         status.setText("");
         network.execute(()->{
             Api candidate;
             try {
-                candidate = new Api(address,credential);
+                candidate = new Api(address,credential,pin);
                 candidate.get("/v1/session");
-                session.save(address,credential);
+                session.save(address,credential,pin);
             } catch (Exception failure) {
                 main.post(()->{ if (!isDestroyed()) { busy=false; status.setText(R.string.setup_failed); } });
                 return;

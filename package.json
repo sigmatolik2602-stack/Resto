@@ -10,6 +10,7 @@
     "start": "node desktop/server.mjs",
     "dev": "node --watch desktop/server.mjs",
     "test": "node --test desktop/*.test.mjs",
+    "demo:video": "node desktop/demo-video.mjs",
     "model:download": "node desktop/download-model.mjs"
   },
   "dependencies": {

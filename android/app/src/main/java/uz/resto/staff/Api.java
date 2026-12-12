@@ -6,6 +6,13 @@ import java.io.InputStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import javax.net.ssl.HttpsURLConnection;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLSocketFactory;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.X509TrustManager;
+import java.security.MessageDigest;
+import java.security.cert.CertificateException;
+import java.security.cert.X509Certificate;
 import org.json.JSONObject;
 
 final class Api {
@@ -16,13 +23,38 @@ final class Api {
 
     private final URI server;
     private final String token;
-    Api(String address, String token) {
+    private final SSLSocketFactory pinned;
+    Api(String address, String token, String pin) throws Exception {
         server = URI.create(address);
         if (!"https".equals(server.getScheme()) || server.getHost() == null ||
             server.getRawUserInfo() != null || server.getRawQuery() != null || server.getRawFragment() != null ||
             !(server.getPath().isEmpty() || "/".equals(server.getPath())) ||
             !token.matches("[a-f0-9]{64}")) throw new IllegalArgumentException();
         this.token = token;
+        this.pinned = pin == null ? null : pinTo(pin);
+    }
+
+    private static SSLSocketFactory pinTo(String fingerprint) throws Exception {
+        if (!fingerprint.matches("[a-f0-9]{64}")) throw new IllegalArgumentException();
+        byte[] wanted = new byte[32];
+        for (int i=0;i<wanted.length;i++) wanted[i]=(byte)Integer.parseInt(fingerprint.substring(i*2,i*2+2),16);
+        X509TrustManager trust = new X509TrustManager() {
+            @Override public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[0]; }
+            @Override public void checkClientTrusted(X509Certificate[] certificates,String auth) throws CertificateException {
+                throw new CertificateException("Client certificate authentication is unsupported");
+            }
+            @Override public void checkServerTrusted(X509Certificate[] certificates,String auth) throws CertificateException {
+                if (certificates == null || certificates.length == 0) throw new CertificateException("Missing certificate");
+                certificates[0].checkValidity();
+                try {
+                    byte[] actual = MessageDigest.getInstance("SHA-256").digest(certificates[0].getEncoded());
+                    if (!MessageDigest.isEqual(wanted,actual)) throw new CertificateException("RESTO certificate changed");
+                } catch (java.security.NoSuchAlgorithmException error) { throw new CertificateException(error); }
+            }
+        };
+        SSLContext tls=SSLContext.getInstance("TLS");
+        tls.init(null,new TrustManager[]{trust},null);
+        return tls.getSocketFactory();
     }
 
     JSONObject get(String route) throws Exception { return request(route,null); }
@@ -31,6 +63,7 @@ final class Api {
 
     private JSONObject request(String route, JSONObject payload) throws Exception {
         HttpsURLConnection connection = (HttpsURLConnection) server.resolve(route).toURL().openConnection();
+        if (pinned!=null) connection.setSSLSocketFactory(pinned);
         connection.setRequestProperty("Authorization","Bearer " + token);
         connection.setInstanceFollowRedirects(false);
         connection.setConnectTimeout(5000);
