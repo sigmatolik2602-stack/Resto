@@ -1,4 +1,5 @@
 import { createServer } from 'node:https';
+import { inbox, answerVoice, endVoice, voiceIce, VoiceError } from './voice.mjs';
 import { createHash } from 'node:crypto';
 import { now, openStore } from './store.mjs';
 
@@ -19,15 +20,20 @@ class Rejected extends Error {
   constructor(status,message) { super(message); this.status = status; }
 }
 
-async function readPayment(req) {
+async function readPayload(req,maxBytes) {
   if (req.headers['content-type'] !== 'application/json') throw new Rejected(415,'Expected JSON.');
   let data = '';
   for await (const chunk of req) {
     data += chunk;
-    if (data.length > 1024) throw new Rejected(413,'Request too large.');
+    if (data.length > maxBytes) throw new Rejected(413,'Request too large.');
   }
   let parsed;
   try { parsed = JSON.parse(data); } catch { throw new Rejected(400,'Invalid JSON.'); }
+  return parsed;
+}
+
+async function readPayment(req) {
+  const parsed = await readPayload(req,1024);
   if (!parsed || !Number.isSafeInteger(parsed.visitId) || parsed.visitId < 1 ||
       !Number.isSafeInteger(parsed.tableId) || parsed.tableId < 1 ||
       typeof parsed.operationId !== 'string' || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(parsed.operationId)) {
@@ -94,13 +100,24 @@ export function createMobileGateway(tls,databasePath) {
           LEFT JOIN staff_assignments a ON a.table_id=t.id LEFT JOIN staff s ON s.id=a.staff_id ORDER BY t.hall,t.number`).all();
         return reply(res,200,{tables,canPay});
       }
+      if (req.method==='GET' && req.url==='/v1/voice/inbox') {
+        const call=inbox(db,device);
+        return reply(res,200,{call:call ? {...call,iceServers:voiceIce()} : null});
+      }
+      if (req.method==='POST' && ['/v1/voice/answer','/v1/voice/end'].includes(req.url)) {
+        const data=await readPayload(req,16384);
+        if (!Number.isSafeInteger(data?.id) || data.id<1) throw new Rejected(400,'Invalid call ID.');
+        if (req.url.endsWith('/answer')) answerVoice(db,device,data.id,data.answer);
+        else endVoice(db,data.id,device);
+        return reply(res,200,{ok:true});
+      }
       if (req.method==='POST' && req.url==='/v1/payments') {
         if (!canPay) return reply(res,403,{error:'This role cannot confirm payments.'});
         return reply(res,200,confirmPayment(db,device,await readPayment(req)));
       }
       reply(res,404,{error:'Unknown route.'});
     } catch (error) {
-      if (error instanceof Rejected) reply(res,error.status,{error:error.message});
+      if (error instanceof Rejected || error instanceof VoiceError) reply(res,error.status,{error:error.message});
       else reply(res,500,{error:'Internal error.'});
     }
   });

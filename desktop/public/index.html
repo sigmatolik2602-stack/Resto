@@ -28,6 +28,14 @@
     <header class="topbar"><span>Управление рестораном</span><button id="fullscreen" class="quiet">На весь экран</button></header>
     <div class="workspace">
       <p id="alert" role="alert" hidden></p>
+      <article class="panel" id="voice-panel" hidden>
+        <div class="panel-head"><h2>Голосовой вызов</h2><span id="voice-status" role="status"></span></div>
+        <div class="content actions">
+          <audio id="voice-audio" controls></audio>
+          <button id="voice-mute" disabled>Выключить микрофон</button>
+          <button id="voice-end" disabled>Завершить</button>
+        </div>
+      </article>
       <section id="overview" class="page">
         <header class="heading"><div><h1>Главная</h1><p>Текущее состояние зала и расчётов</p></div><a class="button primary" href="#camera">Открыть камеры <span>↗</span></a></header>
         <div class="metrics">
@@ -149,7 +157,7 @@
         <article class="panel staff-panel"><div class="panel-head"><h2>История смен</h2></div><div class="content" id="staff-shifts"></div></article>
       </section>
       <section id="calls" class="page" hidden>
-        <header class="heading"><div><h1>Очередь звонков</h1><p>Заявки для будущего подключения Android. Голосовые звонки пока не подключены.</p></div></header>
+        <header class="heading"><div><h1>Очередь звонков</h1><p>Заявки на дополнительные смены. Ручной голосовой вызов доступен в карточке сотрудника.</p></div></header>
         <article class="panel">
           <div class="panel-head"><h2>Заявки</h2><label><input id="calls-auto" type="checkbox"> Готовить заявки при нехватке персонала</label></div>
           <div class="content" id="calls-list"></div>

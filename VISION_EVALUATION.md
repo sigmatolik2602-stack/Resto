@@ -17,3 +17,9 @@
 ```sh
 node desktop/tools/compare-models.mjs yolox_nano.onnx yolox_s.onnx empty.mp4 people.mp4 busy.mp4
 ```
+
+## Поиск материала с нескольких физических камер
+
+- [EPFL Multi-Camera Pedestrian Dataset](https://www.epfl.ch/labs/cvlab/data/data-pom-index-php/) — опубликованный набор синхронных физических камер. [Пример Laboratory на трёх камерах с адресами AVI](https://github.com/tajwarchy/multi-camera-people-tracking#dataset). Это лаборатория. Из текущей облачной среды адреса загрузки ответили отказом прокси.
+- [WILDTRACK](https://github.com/Chavdarova/WILDTRACK-toolkit) — семь физических камер; задача набора — подсчёт людей в общей наружной зоне. Подтверждённой разметки ресторанных столиков в нём нет.
+- Одновременно поданы два разных ресторанных клипа, [пустой зал TableVision](https://github.com/ahmaddii/TableVision/blob/HEAD/data/videos/restaurant_2_empty.mp4) и [загруженный ресторан](https://github.com/anuj1611/ai-restaurant-cctv-monitoring/blob/HEAD/sample%20video.mp4). Для двух разных залов RESTO показал 9 и 1 группу в одном замере, без объединений между залами. Эта проверка покрывает независимые потоки и изоляцию залов. Синхронная пара из одного ресторана с подтверждённым происхождением пока не найдена. Предыдущий тест исходного и обрезанного ракурса проверяет сопоставление при известном преобразовании.

@@ -1,3 +1,4 @@
+import { startStaffCall } from './voice.js';
 import { modelName, modelSize } from './model.js';
 
 const $ = id => document.getElementById(id);
@@ -706,6 +707,7 @@ async function refreshStaff() {
       const role = staffRoles.find(([code])=>code===person.role)[1];
       const status = person.suspended_at ? 'отстранён' : person.shift_id ? 'на смене' : person.available ? 'доступен для смены' : 'вне смены';
       return row(person.name,`${role} · ID ${person.id} · ${status} · столиков: ${person.assigned} · оплат: ${person.payments}${person.phone?' · '+person.phone:''}`,[
+        ...(!person.suspended_at ? [button('Позвонить',()=>startStaffCall(person))] : []),
         button('В очередь звонков',async ()=>{
           try {
             await api('calls/request',{staffId:person.id});

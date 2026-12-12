@@ -32,6 +32,7 @@ public final class MainActivity extends Activity {
     private final Runnable timer = this::refresh;
     private SharedPreferences prefs;
     private Session session;
+    private VoiceCalls voice;
     private Api api;
     private JSONArray tables = new JSONArray();
     private JSONArray drafts = new JSONArray();
@@ -45,6 +46,7 @@ public final class MainActivity extends Activity {
         super.onCreate(bundle);
         prefs = getSharedPreferences("resto",MODE_PRIVATE);
         session = new Session(prefs);
+        voice = new VoiceCalls(this);
         boolean dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES;
         background = Color.parseColor(dark ? "#0F1720" : "#F3F7F5");
@@ -60,12 +62,20 @@ public final class MainActivity extends Activity {
                 canPay = prefs.getBoolean("canPay",false);
             }
         } catch (Exception failure) { session.clear(); api = null; }
+        voice.bind(api);
         if (api == null) setup(); else dashboard();
     }
 
-    @Override protected void onResume() { super.onResume(); active = true; if (api != null) refresh(); }
-    @Override protected void onPause() { active = false; main.removeCallbacks(timer); super.onPause(); }
-    @Override protected void onDestroy() { main.removeCallbacks(timer); network.shutdownNow(); super.onDestroy(); }
+    @Override protected void onResume() { super.onResume(); active = true; voice.start(); if (api != null) refresh(); }
+    @Override protected void onPause() { active = false; voice.pause(); main.removeCallbacks(timer); super.onPause(); }
+    @Override protected void onDestroy() { voice.destroy(); main.removeCallbacks(timer); network.shutdownNow(); super.onDestroy(); }
+
+    @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code,permissions,results);
+        if (code==VoiceCalls.MICROPHONE_REQUEST) {
+            voice.microphoneResult(results.length>0 && results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED);
+        }
+    }
 
     private int dp(int value) { return Math.round(value*getResources().getDisplayMetrics().density); }
 
@@ -165,6 +175,7 @@ public final class MainActivity extends Activity {
                 if (isDestroyed()) return;
                 busy = false;
                 api = candidate;
+                voice.bind(api);
                 authorized = true;
                 tables = new JSONArray();
                 drafts = new JSONArray();
@@ -306,6 +317,7 @@ public final class MainActivity extends Activity {
                 if (!session.clear()) { status.setText(R.string.saving_failed); return; }
                 main.removeCallbacks(timer);
                 api=null;
+                voice.bind(null);
                 tables=new JSONArray();
                 drafts=new JSONArray();
                 setup();

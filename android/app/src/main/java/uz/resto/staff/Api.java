@@ -26,6 +26,7 @@ final class Api {
     }
 
     JSONObject get(String route) throws Exception { return request(route,null); }
+    JSONObject post(String route,JSONObject data) throws Exception { return request(route,data); }
     void pay(JSONObject operation) throws Exception { request("/v1/payments",operation); }
 
     private JSONObject request(String route, JSONObject payload) throws Exception {

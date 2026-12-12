@@ -22,6 +22,11 @@ export function openStore(path) {
       id INTEGER PRIMARY KEY CHECK(id=1), automatic INTEGER NOT NULL CHECK(automatic IN (0,1))
     );
     INSERT OR IGNORE INTO call_policy VALUES (1,0);
+    CREATE TABLE IF NOT EXISTS voice_calls (
+      id INTEGER PRIMARY KEY, staff_id INTEGER NOT NULL REFERENCES staff(id),
+      state TEXT NOT NULL CHECK(state IN ('ringing','connected','ended')),
+      offer TEXT, answer TEXT, answered_device TEXT, created_at TEXT NOT NULL, answered_at TEXT, ended_at TEXT
+    );
     CREATE TABLE IF NOT EXISTS call_requests (
       id INTEGER PRIMARY KEY, staff_id INTEGER NOT NULL REFERENCES staff(id),
       reason TEXT NOT NULL CHECK(reason IN ('manual','staffing')),

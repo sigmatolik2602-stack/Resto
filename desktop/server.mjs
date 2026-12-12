@@ -11,11 +11,12 @@ import { staffAction, staffPayments, staffState } from './staff.mjs';
 import { callState, createStaffingPlanner, requestCall } from './call-queue.mjs';
 import { cameraTransform, fuseTables } from './fusion.mjs';
 import { createContourEngine } from './contours.mjs';
+import { endVoice, startVoice, voiceStatus, voiceIce, VoiceError } from './voice.mjs';
 import { overlap } from './scene.mjs';
 import { createCameraCollection } from './cameras.mjs';
 import { modelFile } from './public/model.js';
 
-const assets = {'/':['index.html','text/html'], '/app.js':['app.js','text/javascript'], '/model.js':['model.js','text/javascript'], '/style.css':['style.css','text/css']};
+const assets = {'/':['index.html','text/html'], '/app.js':['app.js','text/javascript'], '/voice.js':['voice.js','text/javascript'], '/model.js':['model.js','text/javascript'], '/style.css':['style.css','text/css']};
 
 function json(res, status, payload) {
   res.writeHead(status, {'Content-Type':'application/json; charset=utf-8'});
@@ -27,7 +28,7 @@ async function body(req) {
   let data = '';
   for await (const chunk of req) {
     data += chunk;
-    if (data.length > 8192) throw new Error('Слишком большой запрос.');
+    if (data.length > 16384) throw new Error('Слишком большой запрос.');
   }
   const value = JSON.parse(data);
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Ожидается объект JSON.');
@@ -170,6 +171,16 @@ export function createApp(databasePath,{camera} = {}) {
             json(res,200,{...result,contourWarning:error.message});
           }
         } else json(res,200,result);
+      } else if (req.method === 'GET' && path === '/api/voice/ice') {
+        json(res,200,{iceServers:voiceIce()});
+      } else if (req.method === 'POST' && path === '/api/voice/start') {
+        const {staffId,offer} = await body(req);
+        json(res,200,startVoice(db,staffId,offer));
+      } else if (req.method === 'GET' && path === '/api/voice/status') {
+        json(res,200,voiceStatus(db,positive(Number(query.get('id')),Number.MAX_SAFE_INTEGER)));
+      } else if (req.method === 'POST' && path === '/api/voice/end') {
+        const {id} = await body(req);
+        json(res,200,{ended:endVoice(db,positive(id,Number.MAX_SAFE_INTEGER))});
       } else if (req.method === 'GET' && path === '/api/calls') {
         json(res,200,callState(db));
       } else if (req.method === 'POST' && path === '/api/calls/request') {
@@ -268,6 +279,7 @@ export function createApp(databasePath,{camera} = {}) {
       }
     } catch (error) {
       if (res.destroyed || res.headersSent) return;
+      if (error instanceof VoiceError) return json(res,error.status,{error:error.message});
       if (error.errcode === 2067) return json(res,409,{error:'Такая запись уже существует.'});
       if (error.errcode === 787) return json(res,400,{error:'Связанная запись не найдена.'});
       json(res,400,{error:error.code || error instanceof SyntaxError ? 'Не удалось обработать запрос.' : error.message});

@@ -22,4 +22,13 @@
     <string name="disconnect_title">Убрать подключение?</string>
     <string name="disconnect_note">Локальные данные и ожидающие подтверждения будут удалены с телефона.</string>
     <string name="saving_failed">Не удалось сохранить данные на телефоне.</string>
+    <string name="voice_incoming">Вызов RESTO</string>
+    <string name="voice_answer">Принять</string>
+    <string name="voice_decline">Отклонить</string>
+    <string name="voice_connecting">Подключаю звук…</string>
+    <string name="voice_connected">Голосовая связь установлена</string>
+    <string name="voice_mute">Отключить микрофон</string>
+    <string name="voice_speaker">Громкая связь</string>
+    <string name="voice_end">Завершить</string>
+    <string name="voice_failed">Голосовая связь прервана или недоступна.</string>
 </resources>
