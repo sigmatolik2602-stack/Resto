@@ -47,3 +47,6 @@ dialog{border:1px solid var(--edge);border-radius:14px;color:var(--text);backgro
 #floor-list .record{align-items:flex-start}
 
 .staff-panel{margin-top:14px}
+
+.camera-select{grid-template-columns:repeat(auto-fit,minmax(160px,1fr));margin:12px 0}
+#floor-camera{font:inherit;margin:0 0 12px 6px}

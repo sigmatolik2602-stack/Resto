@@ -7,9 +7,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { openStore, now, rows, visitReport } from './store.mjs';
 import { record } from './camera.mjs';
 import { createVision, size } from './vision.mjs';
-import { staffAction, staffState } from './staff.mjs';
+import { staffAction, staffPayments, staffState } from './staff.mjs';
+import { callState, createStaffingPlanner, requestCall } from './call-queue.mjs';
 import { overlap } from './scene.mjs';
-import { createLiveCamera } from './live.mjs';
+import { createCameraCollection } from './cameras.mjs';
 import { modelFile } from './public/model.js';
 
 const assets = {'/':['index.html','text/html'], '/app.js':['app.js','text/javascript'], '/model.js':['model.js','text/javascript'], '/style.css':['style.css','text/css']};
@@ -71,9 +72,9 @@ function mutate(db, path, data) {
   return true;
 }
 
-function floorPlan(db,live) {
-  const {status,cameraKey,proposals = []} = live.snapshot(false);
-  const selected = cameraKey ?? db.prepare('SELECT camera_key FROM table_zones ORDER BY rowid DESC LIMIT 1').get()?.camera_key;
+function floorPlan(db,live,requestedCamera) {
+  const {status='stopped',cameraKey,proposals = []} = live?.snapshot(false) ?? {};
+  const selected = cameraKey ?? requestedCamera ?? db.prepare('SELECT camera_key FROM table_zones ORDER BY rowid DESC LIMIT 1').get()?.camera_key;
   const zones = db.prepare(`SELECT z.table_id,z.left,z.top,z.right,z.bottom,t.number,t.hall,t.capacity
     FROM table_zones z JOIN tables t ON t.id=z.table_id
     WHERE z.camera_key=? ORDER BY t.hall,t.number`).all(selected ?? '');
@@ -81,7 +82,7 @@ function floorPlan(db,live) {
 }
 
 function bindZone(db,live,data) {
-  const {cameraKey} = live.snapshot(false);
+  const {cameraKey} = live?.snapshot(false) ?? {};
   const proposal = floorPlan(db,live).proposals.find(box=>box.id===data.proposalId);
   if (!cameraKey || !proposal) throw new Error('Зона больше не доступна. Обновите схему.');
   const number = label(data.number);
@@ -110,8 +111,11 @@ export function createApp(databasePath,{camera} = {}) {
   const localModel = resolve(dirname(databasePath),modelFile);
   const bundledModel = new URL(`../models/${modelFile}`,import.meta.url);
   const detect = createVision(existsSync(localModel) ? localModel : fileURLToPath(bundledModel));
-  const live = createLiveCamera(detect);
-  if (camera) live.start(camera);
+  const cameras = createCameraCollection(detect);
+  if (camera) cameras.start(camera);
+  const planner = createStaffingPlanner(db);
+  const plannerTimer = setInterval(planner,15000);
+  plannerTimer.unref();
   const server = createServer(async (req,res) => {
     const allowed = /^127\.0\.0\.1(?::\d+)?$/;
     if (!allowed.test(req.headers.host ?? '') ||
@@ -121,6 +125,9 @@ export function createApp(databasePath,{camera} = {}) {
 
     const queryIndex = req.url.indexOf('?');
     const path = queryIndex < 0 ? req.url : req.url.slice(0,queryIndex);
+    const query = new URLSearchParams(queryIndex<0?'':req.url.slice(queryIndex+1));
+    const cameraId = query.get('camera');
+    const live = cameras.get(cameraId);
     res.setHeader('X-Content-Type-Options','nosniff');
     res.setHeader('Cache-Control','no-store');
     res.setHeader('Content-Security-Policy', "default-src 'self'; media-src 'self' blob:; img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'");
@@ -151,30 +158,53 @@ export function createApp(databasePath,{camera} = {}) {
         for await (const chunk of req) chunks.push(chunk);
         const frame = Buffer.concat(chunks);
         if (frame.length !== length) return json(res,400,{error:'Неполный кадр.'});
-        json(res,200,await detect(frame));
+        json(res,200,await cameras.analyze(frame));
+      } else if (req.method === 'GET' && path === '/api/calls') {
+        json(res,200,callState(db));
+      } else if (req.method === 'POST' && path === '/api/calls/request') {
+        requestCall(db,(await body(req)).staffId);
+        json(res,202,callState(db));
+      } else if (req.method === 'POST' && path === '/api/calls/settings') {
+        const {automatic} = await body(req);
+        if (typeof automatic!=='boolean') throw new Error('Укажите режим очереди.');
+        db.prepare('UPDATE call_policy SET automatic=? WHERE id=1').run(automatic?1:0);
+        if (!automatic) db.prepare("UPDATE call_requests SET status='cancelled' WHERE reason='staffing' AND status='queued'").run();
+        planner();
+        json(res,200,callState(db));
+      } else if (req.method === 'POST' && path === '/api/calls/cancel') {
+        const {id} = await body(req);
+        db.prepare("UPDATE call_requests SET status='cancelled' WHERE id=? AND status='queued'")
+          .run(positive(id,Number.MAX_SAFE_INTEGER));
+        json(res,200,callState(db));
       } else if (req.method === 'GET' && path === '/api/staff') {
         json(res,200,staffState(db));
+      } else if (req.method === 'GET' && path === '/api/staff/payments') {
+        json(res,200,staffPayments(db,Number(query.get('staff'))));
       } else if (req.method === 'POST' && (path==='/api/staff' || path.startsWith('/api/staff/'))) {
         if (staffAction(db,path,await body(req))) json(res,200,rows(db));
         else json(res,404,{error:'Маршрут не найден.'});
       } else if (req.method === 'GET' && path === '/api/floor') {
-        json(res,200,floorPlan(db,live));
+        json(res,200,{...floorPlan(db,live,cameraId),cameras:cameras.list()});
       } else if (req.method === 'POST' && path === '/api/floor') {
-        bindZone(db,live,await body(req));
+        const data = await body(req);
+        bindZone(db,cameras.get(data.cameraId),data);
         json(res,201,rows(db));
       } else if (req.method === 'POST' && path === '/api/floor/unlink') {
         const {tableId} = await body(req);
         db.prepare('DELETE FROM table_zones WHERE table_id=?').run(positive(tableId,Number.MAX_SAFE_INTEGER));
         json(res,200,rows(db));
       } else if (req.method === 'GET' && path === '/api/camera/live') {
-        const since = new URLSearchParams(req.url.split('?')[1]).get('after');
-        json(res,200,live.snapshot(since));
+        const since = query.get('after');
+        json(res,200,{...(live?.snapshot(since) ?? {status:'stopped'}),cameras:cameras.list()});
       } else if (req.method === 'POST' && path === '/api/camera/live') {
-        live.start(await body(req));
-        json(res,202,live.snapshot());
+        const id = cameras.start(await body(req));
+        json(res,202,{...cameras.get(id).snapshot(false),cameraKey:id,cameras:cameras.list()});
       } else if (req.method === 'DELETE' && path === '/api/camera/live') {
-        live.stop();
-        json(res,200,live.snapshot());
+        live?.stop();
+        json(res,200,{status:'stopped',cameras:cameras.list()});
+      } else if (req.method === 'DELETE' && path === '/api/camera/source') {
+        cameras.forget(cameraId);
+        json(res,200,{status:'stopped',cameras:cameras.list()});
       } else if (req.method === 'POST' && path === '/api/camera/record') {
         const data = await body(req);
         if (recording) return json(res,409,{error:'Запись уже выполняется.'});
@@ -204,7 +234,7 @@ export function createApp(databasePath,{camera} = {}) {
       json(res,400,{error:error.code || error instanceof SyntaxError ? 'Не удалось обработать запрос.' : error.message});
     }
   });
-  server.once('close',()=>{ live.stop(); db.close(); });
+  server.once('close',()=>{ clearInterval(plannerTimer); cameras.close(); db.close(); });
   return server;
 }
 

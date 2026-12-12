@@ -15,6 +15,20 @@ export function openStore(path) {
       role TEXT NOT NULL CHECK(role IN ('waiter','manager','admin','owner')),
       available INTEGER NOT NULL CHECK(available IN (0,1))
     );
+    CREATE TABLE IF NOT EXISTS staff_suspensions (
+      staff_id INTEGER PRIMARY KEY REFERENCES staff(id), suspended_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS call_policy (
+      id INTEGER PRIMARY KEY CHECK(id=1), automatic INTEGER NOT NULL CHECK(automatic IN (0,1))
+    );
+    INSERT OR IGNORE INTO call_policy VALUES (1,0);
+    CREATE TABLE IF NOT EXISTS call_requests (
+      id INTEGER PRIMARY KEY, staff_id INTEGER NOT NULL REFERENCES staff(id),
+      reason TEXT NOT NULL CHECK(reason IN ('manual','staffing')),
+      status TEXT NOT NULL CHECK(status IN ('queued','cancelled')),
+      created_at TEXT NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS one_queued_call ON call_requests(staff_id) WHERE status='queued';
     CREATE TABLE IF NOT EXISTS staff_shifts (
       id INTEGER PRIMARY KEY, staff_id INTEGER NOT NULL REFERENCES staff(id),
       started_at TEXT NOT NULL, ended_at TEXT

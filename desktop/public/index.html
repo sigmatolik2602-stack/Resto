@@ -18,6 +18,7 @@
       <a href="#visits"><span aria-hidden="true">◷</span>Посещения</a>
       <a href="#payments"><span aria-hidden="true">▤</span>Оплаты</a>
       <a href="#staff"><span aria-hidden="true">♙</span>Сотрудники</a>
+      <a href="#calls"><span aria-hidden="true">☎</span>Звонки</a>
       <a href="#reports"><span aria-hidden="true">▥</span>Отчёты</a>
     </nav>
     <div class="local"><i></i>Локальная система</div>
@@ -67,8 +68,13 @@
           <div class="panel-head"><h2>Фоновый анализ камеры</h2><span id="live-status" role="status">Остановлен</span></div>
           <div class="content">
             <div class="actions">
-              <button id="live-start" class="primary">Запустить анализ источника</button>
-              <button id="live-stop">Остановить</button>
+              <button id="live-start" class="primary">Добавить и запустить камеру</button>
+              <button id="live-stop">Остановить выбранную</button>
+              <button id="live-forget">Убрать из списка</button>
+            </div>
+            <div class="stack camera-select">
+              <label>Имя новой камеры<input id="live-name" maxlength="80" placeholder="Например, дальний зал"></label>
+              <label>Камера для просмотра<select id="live-select"></select></label>
             </div>
             <label><input id="live-overlay" type="checkbox" checked> Показывать рамки</label>
             <canvas id="live-frame" aria-label="Последний кадр камеры" hidden></canvas>
@@ -80,7 +86,7 @@
         <div class="camera-grid">
           <article class="panel">
             <div class="panel-head"><h2>Расположение столиков</h2><span id="floor-state" role="status"></span></div>
-            <div class="content"><canvas id="floor-canvas" width="640" height="640" aria-label="Схема столиков"></canvas></div>
+            <div class="content"><label>Камера схемы <select id="floor-camera"></select></label><canvas id="floor-canvas" width="640" height="640" aria-label="Схема столиков"></canvas></div>
           </article>
           <article class="panel">
             <div class="panel-head"><h2>Столики на схеме</h2></div>
@@ -108,7 +114,15 @@
           <div class="content" id="staff-available"></div>
         </article>
         <article class="panel staff-panel"><div class="panel-head"><h2>Персонал</h2></div><div class="content" id="staff-list"></div></article>
+        <article class="panel staff-panel" id="staff-payment-panel" hidden><div class="panel-head"><h2 id="staff-payment-title">История оплат</h2></div><div class="content" id="staff-payment-list"></div></article>
         <article class="panel staff-panel"><div class="panel-head"><h2>История смен</h2></div><div class="content" id="staff-shifts"></div></article>
+      </section>
+      <section id="calls" class="page" hidden>
+        <header class="heading"><div><h1>Очередь звонков</h1><p>Заявки для будущего подключения Android. Голосовые звонки пока не подключены.</p></div></header>
+        <article class="panel">
+          <div class="panel-head"><h2>Заявки</h2><label><input id="calls-auto" type="checkbox"> Готовить заявки при нехватке персонала</label></div>
+          <div class="content" id="calls-list"></div>
+        </article>
       </section>
       <section id="reports" class="page" hidden>
         <header class="heading"><div><h1>Отчёты</h1><p>Посещения за выбранный период</p></div></header>

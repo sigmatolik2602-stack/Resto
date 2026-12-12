@@ -434,7 +434,23 @@ function drawLive() {
   }
 }
 
-function showLive(snapshot) {
+function updateCameras(select,cameras,desired=select.value) {
+  const signature = JSON.stringify(cameras);
+  if (select.dataset.signature!==signature) {
+    const options = cameras.map(camera=>{
+      const item = el('option',camera.name);
+      item.value = camera.id;
+      return item;
+    });
+    if (!options.length) options.push(el('option','Камеры не добавлены'));
+    select.replaceChildren(...options);
+    select.dataset.signature = signature;
+  }
+  if (cameras.some(camera=>camera.id===desired)) select.value = desired;
+}
+
+function showLive(snapshot,selectNew=false) {
+  updateCameras($('live-select'),snapshot.cameras ?? [],selectNew ? snapshot.cameraKey : undefined);
   const names = {stopped:'Остановлен',connecting:'Подключение…',reconnecting:'Камера недоступна. Переподключение…',
     'analysis-error':'Ошибка анализа кадра',live:'Анализ идёт'};
   $('live-status').textContent = snapshot.status==='live' ?
@@ -454,18 +470,20 @@ $('live-overlay').onchange = drawLive;
 let liveCommand = false;
 let liveRevision = 0;
 
-async function controlLive(method,data) {
+async function controlLive(method,data,remove=false) {
   if (liveCommand) return;
   liveCommand = true;
   liveRevision++;
   errorText('alert');
   try {
-    const response = await fetch('/api/camera/live',{
+    const query = new URLSearchParams({camera:$('live-select').value});
+    const response = await fetch(`/api/camera/${remove?'source':'live'}?${query}`,{
       method, headers:data ? {'Content-Type':'application/json'} : {}, body:JSON.stringify(data),
     });
     const snapshot = await response.json();
     if (!response.ok) throw new Error(snapshot.error);
-    showLive(snapshot);
+    if (method==='POST') liveSnapshot = undefined;
+    showLive(snapshot,method==='POST');
   } catch (error) {
     errorText('alert',error.message);
   } finally {
@@ -476,15 +494,22 @@ async function controlLive(method,data) {
 $('live-start').onclick = ()=>{
   const form = $('capture');
   if (!form.elements.source.reportValidity()) return;
-  controlLive('POST',{source:form.elements.source.value,kind:form.elements.kind.value});
+  controlLive('POST',{source:form.elements.source.value,kind:form.elements.kind.value,name:$('live-name').value});
 };
 $('live-stop').onclick = ()=>controlLive('DELETE');
+$('live-forget').onclick = ()=>controlLive('DELETE',undefined,true);
+$('live-select').onchange = ()=>{
+  liveRevision++;
+  liveSnapshot = undefined;
+  liveCanvas.hidden = true;
+};
 
 async function pollLive() {
   if (!liveCommand && !$('camera').hidden && !document.hidden) {
     const revision = liveRevision;
     try {
-      const snapshot = await api('camera/live?after='+(liveSnapshot?.frameId ?? ''));
+      const query = new URLSearchParams({camera:$('live-select').value,after:liveSnapshot?.frameId ?? ''});
+      const snapshot = await api('camera/live?'+query);
       if (revision===liveRevision) showLive(snapshot);
     } catch {
       if (revision!==liveRevision) { setTimeout(pollLive,1100); return; }
@@ -500,7 +525,9 @@ pollLive();
 const floorCanvas = $('floor-canvas');
 let floorRevision = 0;
 
-function drawFloor({proposals,zones,status}) {
+function drawFloor({proposals,zones,status,cameras}) {
+  updateCameras($('floor-camera'),cameras ?? []);
+  const cameraId = $('floor-camera').value;
   const context = floorCanvas.getContext('2d');
   const size = floorCanvas.width;
   context.clearRect(0,0,size,size);
@@ -554,7 +581,7 @@ function drawFloor({proposals,zones,status}) {
         {name:'hall',label:'Зал'},
         {name:'capacity',label:'Вместимость нового столика',type:'number',min:1,max:200,value:box.estimatedSeats || undefined},
       ],async data=>{
-        const result = await api('floor',{...data,proposalId:box.id,capacity:Number(data.capacity)});
+        const result = await api('floor',{...data,cameraId,proposalId:box.id,capacity:Number(data.capacity)});
         floorRevision++;
         await refreshFloor();
         return result;
@@ -567,7 +594,7 @@ function drawFloor({proposals,zones,status}) {
 async function refreshFloor() {
   const revision = floorRevision;
   try {
-    const data = await api('floor');
+    const data = await api('floor?'+new URLSearchParams({camera:$('floor-camera').value}));
     if (revision===floorRevision) drawFloor(data);
   } catch (error) { errorText('alert',error.message); }
 }
@@ -576,6 +603,7 @@ async function pollFloor() {
   if (!$('floor').hidden && !document.hidden && !editor.open) await refreshFloor();
   setTimeout(pollFloor,1500);
 }
+$('floor-camera').onchange = ()=>{ floorRevision++; refreshFloor(); };
 pollFloor();
 
 const staffRoles = [['waiter','Официант'],['manager','Менеджер'],['admin','Администратор'],['owner','Владелец']];
@@ -601,7 +629,7 @@ $('add-staff').onclick = ()=>editStaff();
 async function assignWaiter(table) {
   try {
     const {staff} = await api('staff');
-    const options = [['','Без назначения'],...staff.filter(person=>person.role==='waiter')
+    const options = [['','Без назначения'],...staff.filter(person=>person.role==='waiter' && !person.suspended_at)
       .map(person=>[String(person.id),person.name])];
     openEditor(`Назначение на столик ${table.number}`,[{name:'staffId',label:'Официант',options,
       value:table.waiter_id ? String(table.waiter_id) : ''}],
@@ -626,13 +654,34 @@ async function refreshStaff() {
     ],data=>staffUpdate('staff/workload',{ratio:Number(data.ratio)}));
     list('staff-list',staff,'Сотрудников пока нет.',person=>{
       const role = staffRoles.find(([code])=>code===person.role)[1];
-      const status = person.shift_id ? 'на смене' : person.available ? 'доступен для смены' : 'вне смены';
-      return row(person.name,`${role} · ${status} · столиков: ${person.assigned}${person.phone?' · '+person.phone:''}`,[
+      const status = person.suspended_at ? 'отстранён' : person.shift_id ? 'на смене' : person.available ? 'доступен для смены' : 'вне смены';
+      return row(person.name,`${role} · ID ${person.id} · ${status} · столиков: ${person.assigned} · оплат: ${person.payments}${person.phone?' · '+person.phone:''}`,[
+        button('В очередь звонков',async ()=>{
+          try {
+            await api('calls/request',{staffId:person.id});
+            location.hash = 'calls';
+          } catch (error) { errorText('alert',error.message); }
+        }),
         button('Изменить',()=>editStaff(person)),
-        button(person.shift_id?'Завершить смену':'Начать смену',()=>{
+        button('История оплат',async ()=>{
+          try {
+            const payments = await api('staff/payments?staff='+person.id);
+            $('staff-payment-title').textContent = 'История оплат · '+person.name;
+            list('staff-payment-list',payments,'Подтверждений через приложение пока нет.',payment=>row(
+              `${payment.hall} · столик ${payment.number}`,
+              `${time(payment.confirmed_at)} · ${payment.amount_minor==null?'Сумма не указана':money(payment.amount_minor)}${payment.corrected_at?' · Подтверждение отменено':''}`,
+            ));
+            $('staff-payment-panel').hidden = false;
+          } catch (error) { errorText('alert',error.message); }
+        }),
+        button(person.suspended_at?'Восстановить доступ':'Отстранить',()=>{
+          openEditor(person.suspended_at?'Восстановить доступ?':'Отстранить и закрыть активную смену?',[],
+            ()=>staffUpdate('staff/suspend',{staffId:person.id,suspended:!person.suspended_at}));
+        }),
+        ...(!person.suspended_at ? [button(person.shift_id?'Завершить смену':'Начать смену',()=>{
           openEditor(person.shift_id?'Завершить смену?':'Начать смену?',[],
             ()=>staffUpdate('staff/shift/'+(person.shift_id?'end':'start'),{staffId:person.id}));
-        }),
+        })] : []),
       ]);
     });
     list('staff-shifts',history,'Смен пока нет.',shift=>row(shift.name,
@@ -642,3 +691,19 @@ async function refreshStaff() {
 
 window.addEventListener('hashchange',()=>{ if (location.hash==='#staff') refreshStaff(); });
 if (location.hash==='#staff') refreshStaff();
+
+function renderCalls({automatic,requests}) {
+  $('calls-auto').checked = automatic;
+  list('calls-list',requests,'Заявок пока нет.',request=>row(request.name,
+    `${time(request.created_at)} · ${request.reason==='staffing'?'нехватка персонала':'заявка менеджера'} · ${request.status==='queued'?'ожидает подключения звонков':'отменена'}`,
+    request.status==='queued' ? [button('Отменить',()=>loadCalls('calls/cancel',{id:request.id}))] : []));
+}
+
+async function loadCalls(path='calls',data) {
+  try { renderCalls(await api(path,data)); }
+  catch (error) { errorText('alert',error.message); }
+}
+
+$('calls-auto').onchange = event=>loadCalls('calls/settings',{automatic:event.target.checked});
+window.addEventListener('hashchange',()=>{ if (location.hash==='#calls') loadCalls(); });
+if (location.hash==='#calls') loadCalls();

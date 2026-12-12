@@ -6,6 +6,19 @@ import { modelSize } from './public/model.js';
 
 const frameBytes = modelSize * modelSize * 4;
 
+export function cameraIdentity(source) {
+  cameraInput(source);
+  let identity = source.source;
+  if (source.kind==='url') {
+    const url = new URL(identity);
+    url.username = '';
+    url.password = '';
+    url.hash = '';
+    identity = url.href;
+  }
+  return createHash('sha256').update(source.kind+'\u0000'+identity).digest('hex');
+}
+
 export function createLiveCamera(detect, {retryMs = 3000, timeoutMs = 15000} = {}) {
   let current;
   let state = {status:'stopped'};
@@ -77,15 +90,7 @@ export function createLiveCamera(detect, {retryMs = 3000, timeoutMs = 15000} = {
   function start(source) {
     const input = cameraInput(source);
     stop();
-    let identity = source.source;
-    if (source.kind==='url') {
-      const url = new URL(identity);
-      url.username = '';
-      url.password = '';
-      url.hash = '';
-      identity = url.href;
-    }
-    const cameraKey = createHash('sha256').update(source.kind+'\u0000'+identity).digest('hex');
+    const cameraKey = cameraIdentity(source);
     current = {input,cameraKey,scene:createFurnitureScene(),analyzing:false};
     state = {status:'connecting',cameraKey};
     connect(current);

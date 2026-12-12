@@ -8,7 +8,7 @@
 | `GET /v1/tables` | Текущие столики и посещения | `canPay` и массив `tables` с полями `id`, `number`, `hall`, `capacity`, `guests`, `visitId` (может быть null), `paid` (0 или 1), `waiterName` (может быть null) |
 | `POST /v1/payments` | Подтверждение оплаты | `paymentId`, `confirmedAt` в UTC |
 
-Для подтверждения передайте `Content-Type: application/json` и тело:
+По желанию клиент может включить `amountMinor` — целое число в сотых долях денежной единицы. APK из предыдущей сборки не запрашивает сумму. Для подтверждения передайте `Content-Type: application/json` и тело:
 
 ```json
 {"tableId":12,"visitId":81,"operationId":"43f89838-e9fe-4c74-9686-2371736c22c0"}
