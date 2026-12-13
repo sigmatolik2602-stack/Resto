@@ -136,20 +136,28 @@ public final class MainActivity extends Activity {
         LinearLayout root = page();
         add(root,label("RESTO",32,true,text),8);
         add(root,label(getString(R.string.connection_setup),19,true,text),18);
+        add(root,button(R.string.scan_qr,true,()->startActivityForResult(
+            new android.content.Intent(this,ScanActivity.class),230)),12);
+        LinearLayout fallback = new LinearLayout(this);
+        fallback.setOrientation(LinearLayout.VERTICAL);
+        fallback.setVisibility(View.GONE);
+        add(root,button(R.string.pairing_fallback,false,()->fallback.setVisibility(
+            fallback.getVisibility()==View.VISIBLE ? View.GONE : View.VISIBLE)),12);
+        add(root,fallback,0);
         EditText pairing = new EditText(this);
         pairing.setSingleLine();
         pairing.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         pairing.setHint(R.string.pairing_code);
         pairing.setTextColor(text);
         pairing.setHintTextColor(muted);
-        add(root,pairing,10);
-        add(root,label(getString(R.string.pairing_hint),14,false,muted),14);
+        add(fallback,pairing,10);
+        add(fallback,label(getString(R.string.pairing_hint),14,false,muted),14);
         LinearLayout manual = new LinearLayout(this);
         manual.setOrientation(LinearLayout.VERTICAL);
         manual.setVisibility(View.GONE);
-        add(root,button(R.string.pairing_manual,false,()->manual.setVisibility(
+        add(fallback,button(R.string.pairing_manual,false,()->manual.setVisibility(
             manual.getVisibility()==View.VISIBLE ? View.GONE : View.VISIBLE)),10);
-        add(root,manual,0);
+        add(fallback,manual,0);
         EditText address = new EditText(this);
         address.setSingleLine();
         address.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
@@ -168,38 +176,56 @@ public final class MainActivity extends Activity {
         Button connect = button(R.string.connect,true,()->{
             String code=pairing.getText().toString().trim();
             if (code.isEmpty()) {
-                authenticate(address.getText().toString().trim(),credential.getText().toString().trim(),null);
+                authenticate(address.getText().toString().trim(),credential.getText().toString().trim(),null,false);
                 return;
             }
-            try {
-                if (!code.startsWith("RESTO1.") || code.length()>512) throw new IllegalArgumentException();
-                byte[] bytes=android.util.Base64.decode(code.substring(7),android.util.Base64.URL_SAFE | android.util.Base64.NO_WRAP);
-                JSONObject payload=new JSONObject(new String(bytes,java.nio.charset.StandardCharsets.UTF_8));
-                authenticate(payload.getString("url"),payload.getString("token"),payload.getString("pin"));
-            } catch(Exception invalid) { status.setText(R.string.pairing_invalid); }
+            authenticateCode(code);
         });
-        add(root,connect,12);
+        add(fallback,connect,12);
         add(root,status,0);
     }
 
-    private void authenticate(String address, String credential, String pin) {
+    @Override protected void onActivityResult(int request,int result,android.content.Intent data) {
+        super.onActivityResult(request,result,data);
+        if (request==230 && result==RESULT_OK && data!=null && api==null) {
+            authenticateCode(data.getStringExtra("pairing"));
+        }
+    }
+
+    private void authenticateCode(String code) {
+        try {
+            boolean oneTime=code.startsWith("RESTO2.");
+            if ((!oneTime && !code.startsWith("RESTO1.")) || code.length()>512) throw new IllegalArgumentException();
+            byte[] bytes=android.util.Base64.decode(code.substring(7),android.util.Base64.URL_SAFE | android.util.Base64.NO_WRAP);
+            JSONObject payload=new JSONObject(new String(bytes,java.nio.charset.StandardCharsets.UTF_8));
+            authenticate(payload.getString("url"),payload.getString("token"),payload.getString("pin"),oneTime);
+        } catch(Exception invalid) { status.setText(R.string.pairing_invalid); }
+    }
+
+    private void authenticate(String address, String credential, String pin, boolean oneTime) {
         if (busy) return;
         busy = true;
         status.setText("");
         network.execute(()->{
             Api candidate;
             try {
-                candidate = new Api(address,credential,pin);
+                String deviceToken=credential;
+                candidate = new Api(address,deviceToken,pin);
+                if (oneTime) {
+                    deviceToken=candidate.post("/v1/pair",new JSONObject()).getString("token");
+                    candidate=new Api(address,deviceToken,pin);
+                }
                 candidate.get("/v1/session");
-                session.save(address,credential,pin);
+                session.save(address,deviceToken,pin);
             } catch (Exception failure) {
-                main.post(()->{ if (!isDestroyed()) { busy=false; status.setText(R.string.setup_failed); } });
+                main.post(()->{ if (!isDestroyed()) { busy=false; status.setText(oneTime ? R.string.pairing_network_failed : R.string.setup_failed); } });
                 return;
             }
+            Api connected=candidate;
             main.post(()->{
                 if (isDestroyed()) return;
                 busy = false;
-                api = candidate;
+                api = connected;
                 voice.bind(api);
                 authorized = true;
                 tables = new JSONArray();

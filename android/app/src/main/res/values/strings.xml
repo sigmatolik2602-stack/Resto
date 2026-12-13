@@ -1,4 +1,7 @@
 <resources>
+    <string name="scan_qr">Сканировать QR</string>
+    <string name="pairing_fallback">Ввести код вручную</string>
+    <string name="pairing_network_failed">Подключение не удалось. Проверьте Wi-Fi и получите новый QR-код на компьютере.</string>
     <string name="app_name">RESTO</string>
     <string name="connection_setup">Подключение к ресторану</string>
     <string name="server_url">https://resto.example:3443</string>

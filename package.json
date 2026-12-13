@@ -14,6 +14,7 @@
     "model:download": "node desktop/download-model.mjs"
   },
   "dependencies": {
-    "onnxruntime-node": "1.23.2"
+    "onnxruntime-node": "1.23.2",
+    "qrcode": "1.5.4"
   }
 }

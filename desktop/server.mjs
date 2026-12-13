@@ -1,3 +1,4 @@
+import QRCode from 'qrcode';
 import { demoPath, prepareDemoVideo } from './demo-video.mjs';
 import { createLanPairing, pairingAddresses } from './pairing.mjs';
 import { createServer } from 'node:http';
@@ -16,6 +17,7 @@ import { createContourEngine } from './contours.mjs';
 import { dispatchStaffingInvite, endVoice, startVoice, voiceStatus, voiceIce, VoiceError } from './voice.mjs';
 import { overlap } from './scene.mjs';
 import { createCameraCollection } from './cameras.mjs';
+import { demoInput } from './live.mjs';
 import { modelFile } from './public/model.js';
 
 const assets = {'/':['index.html','text/html'], '/app.js':['app.js','text/javascript'], '/voice.js':['voice.js','text/javascript'], '/model.js':['model.js','text/javascript'], '/style.css':['style.css','text/css']};
@@ -127,6 +129,8 @@ export function createApp(databasePath,{camera} = {}) {
   const bundledModel = new URL(`../models/${modelFile}`,import.meta.url);
   const detect = createVision(existsSync(localModel) ? localModel : fileURLToPath(bundledModel));
   const cameras = createCameraCollection(detect);
+  const demoIds=new Set();
+  const demoMatrices=new Map();
   const contours = createContourEngine();
   if (camera) cameras.start(camera);
   const planner = createStaffingPlanner(db);
@@ -143,7 +147,7 @@ export function createApp(databasePath,{camera} = {}) {
       if (!active.has(id)) active.set(id,{id,name:item.name,status:'stopped'});
     }
     const feeds = [...active.values()].map(item=>{
-      const saved = calibration.get(item.id);
+      const saved = demoMatrices.get(item.id) ?? calibration.get(item.id);
       return {...item,...floorPlan(db,cameras.get(item.id),item.id),
         room:saved?.room,matrix:saved ? JSON.parse(saved.matrix) : null};
     });
@@ -173,22 +177,46 @@ export function createApp(databasePath,{camera} = {}) {
         const [name,type] = assets[path];
         const content = await readFile(new URL(`./public/${name}`,import.meta.url));
         res.writeHead(200,{'Content-Type':`${type}; charset=utf-8`}).end(content);
+      } else if (req.method === 'POST' && path === '/api/demo-cameras') {
+        if (!(await stat(demoPath).catch(()=>null))?.isFile()) {
+          return json(res,404,{error:'В этой копии нет ролика. Откройте архив RESTO с видео.'});
+        }
+        if (cameras.list().filter(item=>!demoIds.has(item.id)).length>8) {
+          return json(res,409,{error:'Освободите два места для тестовых потоков.'});
+        }
+        for (const right of [false,true]) {
+          const name=right ? 'Демо · правая зона' : 'Демо · левая зона';
+          const id=cameras.start({name,kind:'demo',source:name,[demoInput]:{path:demoPath,right}});
+          demoIds.add(id);
+          demoMatrices.set(id,{room:'Тестовое видео',matrix:JSON.stringify([.875,0,right ? .125 : 0,0,.875,0,0,0])});
+        }
+        json(res,200,coordination());
+      } else if (req.method === 'POST' && path === '/api/demo-cameras/pause-left') {
+        const left=cameras.list().find(item=>demoIds.has(item.id) && item.name==='Демо · левая зона');
+        if (left) cameras.get(left.id).stop();
+        json(res,200,coordination());
+      } else if (req.method === 'POST' && path === '/api/demo-cameras/stop') {
+        for (const id of demoIds) cameras.forget(id);
+        demoIds.clear();
+        demoMatrices.clear();
+        json(res,200,coordination());
       } else if (req.method === 'POST' && path === '/api/demo-video') {
         await body(req);
         await prepareDemoVideo();
         json(res,200,{url:'/demo-video.mp4'});
-      } else if (req.method === 'GET' && path === '/demo-video.mp4') {
+      } else if (req.method === 'GET' && ['/demo-video.mp4','/demo-play.mp4'].includes(path)) {
         const info=await stat(demoPath).catch(()=>null);
         if (!info?.isFile()) return json(res,404,{error:'Тестовый ролик ещё не загружен.'});
         res.writeHead(200,{'Content-Type':'video/mp4','Content-Length':info.size,
-          'Content-Disposition':'attachment; filename="restaurant-test-177s.mp4"'});
+          ...(path==='/demo-video.mp4' ? {'Content-Disposition':'attachment; filename="restaurant-test-177s.mp4"'} : {})});
         await pipeline(createReadStream(demoPath),res);
       } else if (req.method === 'GET' && path === '/api/mobile/pair') {
         json(res,200,{addresses:pairingAddresses(),staff:staffState(db).staff.filter(person=>!person.suspended_at)
           .map(({id,name})=>({id,name}))});
       } else if (req.method === 'POST' && path === '/api/mobile/pair') {
         const data=await body(req);
-        json(res,200,{code:await pairing.issue(data.address,positive(data.staffId,Number.MAX_SAFE_INTEGER))});
+        const code=await pairing.issue(data.address,positive(data.staffId,Number.MAX_SAFE_INTEGER),{oneTime:data.qr===true});
+        json(res,200,data.qr===true ? {code,qr:(await QRCode.toBuffer(code,{width:420,errorCorrectionLevel:'M'})).toString('base64')} : {code});
       } else if (req.method === 'GET' && path === '/api/state') {
         json(res,200,rows(db));
       } else if (req.method === 'GET' && path === '/api/reports/visits') {

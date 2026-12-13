@@ -5,10 +5,12 @@ import { cameraInput } from './camera.mjs';
 import { createJpegPreview } from './jpeg-preview.mjs';
 import { modelSize } from './public/model.js';
 
+export const demoInput=Symbol("demoInput");
+
 const frameBytes = modelSize * modelSize * 4;
 
 export function cameraIdentity(source) {
-  cameraInput(source);
+  if (!source[demoInput]) cameraInput(source);
   let identity = source.source;
   if (source.kind==='url') {
     const url = new URL(identity);
@@ -45,7 +47,7 @@ export function createLiveCamera(detect, {retryMs = 3000, timeoutMs = 15000} = {
     const pad = `pad=${modelSize}:${modelSize}:0:0:color=0x727272`;
     const child = spawn('ffmpeg',[
       '-nostdin','-hide_banner','-loglevel','error', ...run.input,
-      '-filter_complex_threads','1','-filter_complex',`[0:v]fps=6,${scale},split=2[preview][sample];[sample]fps=1,${pad}[analysis]`,
+      '-filter_complex_threads','1','-filter_complex',`[0:v]fps=6,${run.crop}${scale},split=2[preview][sample];[sample]fps=1,${pad}[analysis]`,
       '-map','[analysis]','-an','-pix_fmt','rgba','-threads','1','-f','rawvideo','pipe:1',
       '-map','[preview]','-an','-c:v','mjpeg','-q:v','7','-threads','1','-f','image2pipe','pipe:3',
     ],{stdio:['ignore','pipe','ignore','pipe'],windowsHide:true});
@@ -97,10 +99,12 @@ export function createLiveCamera(detect, {retryMs = 3000, timeoutMs = 15000} = {
   }
 
   function start(source) {
-    const input = cameraInput(source);
+    const demo=source[demoInput];
+    const input=demo ? ['-re','-stream_loop','-1','-i',demo.path] : cameraInput(source);
+    const crop=demo ? `crop=iw*7/8:ih:iw*${demo.right ? '1/8' : '0'}:0,` : '';
     stop();
     const cameraKey = cameraIdentity(source);
-    current = {input,cameraKey,scene:createFurnitureScene(),analyzing:false,samples:0};
+    current = {input,crop,cameraKey,scene:createFurnitureScene(),analyzing:false,samples:0};
     state = {status:'connecting',cameraKey};
     connect(current);
   }

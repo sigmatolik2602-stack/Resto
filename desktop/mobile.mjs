@@ -80,11 +80,15 @@ function confirmPayment(db,device,operation) {
   }
 }
 
-export function createMobileGateway(tls,databasePath) {
+export function createMobileGateway(tls,databasePath,redeemPairing) {
   const db = openMobileStore(databasePath);
   const server = createServer(tls,async (req,res)=>{
     try {
       const auth = /^Bearer ([a-f0-9]{64})$/.exec(req.headers.authorization ?? '');
+      if (redeemPairing && req.method==='POST' && req.url==='/v1/pair') {
+        const token=auth && redeemPairing(auth[1],db);
+        return token ? reply(res,200,{token}) : reply(res,401,{error:'Pairing code expired or already used.'});
+      }
       const device = auth && db.prepare('SELECT id,staff_id,role FROM mobile_devices WHERE token_hash=? AND revoked_at IS NULL AND NOT EXISTS (SELECT 1 FROM staff_suspensions WHERE CAST(staff_id AS TEXT)=mobile_devices.staff_id)')
         .get(tokenHash(auth[1]));
       if (!device) return reply(res,401,{error:'Device token missing or revoked.'});

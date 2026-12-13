@@ -196,14 +196,14 @@ function render({tables,visits,payments,summary}) {
 
 function showMedia(blob, title, downloadable) {
   if (mediaUrl) URL.revokeObjectURL(mediaUrl);
-  mediaUrl = URL.createObjectURL(blob);
-  $('player').src = mediaUrl;
+  mediaUrl = typeof blob==='string' ? null : URL.createObjectURL(blob);
+  $('player').src = mediaUrl ?? blob;
   $('player').hidden = false;
   $('video-empty').hidden = true;
   $('media-title').textContent = title;
   $('media-state').textContent = 'Загрузка';
   $('save-clip').hidden = !downloadable;
-  $('save-clip').href = mediaUrl;
+  $('save-clip').href = mediaUrl ?? blob;
 }
 
 $('player').addEventListener('loadeddata',()=>{
@@ -1050,6 +1050,13 @@ pollCameraWall();
 const pairDialog=$('pair-dialog');
 const pairForm=$('pair-form');
 let pairBusy=false;
+let qrUrl;
+function clearPairImage() {
+  if (qrUrl) URL.revokeObjectURL(qrUrl);
+  qrUrl=undefined;
+  $('pair-qr').removeAttribute('src');
+  $('pair-qr').hidden=true;
+}
 
 function pairOptions(select,items) {
   select.replaceChildren(...items.map(([value,label])=>{
@@ -1070,6 +1077,7 @@ async function loadPairOptions() {
 }
 
 $('pair-android').onclick=async()=>{
+  clearPairImage();
   $('pair-code').value='';
   $('pair-code-label').hidden=$('pair-copy').hidden=true;
   $('pair-submit').disabled=true;
@@ -1079,7 +1087,7 @@ $('pair-android').onclick=async()=>{
   catch(error) { $('pair-status').textContent=error.message; }
 };
 $('pair-close').onclick=()=>pairDialog.close();
-pairDialog.addEventListener('close',()=>{ $('pair-code').value=''; });
+pairDialog.addEventListener('close',()=>{ clearPairImage(); $('pair-code').value=''; });
 $('pair-test-staff').onclick=async()=>{
   const add=$('pair-test-staff');
   if (pairBusy) return;
@@ -1098,11 +1106,15 @@ pairForm.addEventListener('submit',async event=>{
   $('pair-submit').disabled=true;
   $('pair-status').textContent='Запускаю защищённое подключение…';
   try {
-    const {code}=await api('mobile/pair',{address:pairForm.elements.address.value,staffId:Number(pairForm.elements.staff.value)});
+    const {code,qr}=await api('mobile/pair',{address:pairForm.elements.address.value,staffId:Number(pairForm.elements.staff.value),qr:true});
     if (!pairDialog.open) return;
+    clearPairImage();
+    qrUrl=URL.createObjectURL(new Blob([Uint8Array.from(atob(qr),c=>c.charCodeAt(0))],{type:'image/png'}));
+    $('pair-qr').src=qrUrl;
+    $('pair-qr').hidden=false;
     $('pair-code').value=code;
-    $('pair-code-label').hidden=$('pair-copy').hidden=false;
-    $('pair-status').textContent='Вставьте этот код на первом экране Android 0.4.';
+    $('pair-copy').hidden=false;
+    $('pair-status').textContent='На телефоне нажмите «Сканировать QR». Код для одного телефона, действует 5 минут.';
   } catch(error) { $('pair-status').textContent=error.message; }
   finally { pairBusy=false; $('pair-submit').disabled=false; }
 });
@@ -1111,22 +1123,31 @@ $('pair-copy').onclick=async()=>{
     await navigator.clipboard.writeText($('pair-code').value);
     $('pair-status').textContent='Код скопирован.';
   } catch {
+    $('pair-code-label').hidden=false;
     $('pair-code').select();
     $('pair-status').textContent='Скопируйте выделенный код.';
   }
 };
 
-$('download-demo').onclick=async()=>{
-  const button=$('download-demo');
-  button.disabled=true;
-  $('demo-video-status').textContent='Подготавливаю видео…';
-  try {
-    const {url}=await api('demo-video',{});
-    const link=el('a');
-    link.href=url;
-    link.download='restaurant-test-177s.mp4';
-    link.click();
-    $('demo-video-status').textContent='Теперь откройте файл из папки «Загрузки».';
-  } catch(error) { $('demo-video-status').textContent=error.message; }
-  finally { button.disabled=false; }
+$('demo-play').onclick=()=>{
+  showMedia('/demo-play.mp4','Тестовое видео ресторана · 2:57',false);
+  $('player').play().catch(()=>{});
 };
+
+async function demoCameras(action,options) {
+  for (const id of ['demo-cameras','demo-failover','demo-stop']) $(id).disabled=true;
+  try {
+    wallPlan=await api(action,options);
+    drawCameraWall();
+    const running=!action.endsWith('/stop');
+    $('demo-stop').hidden=!running;
+    $('demo-failover').hidden=!running || action.endsWith('pause-left');
+    $('demo-video-status').textContent=running ?
+      'Два перекрывающихся участка одного ролика. Метки на кадрах показывают, какой поток отвечает за столик.' : '';
+  } catch(error) { $('demo-video-status').textContent=error.message; }
+  finally { for (const id of ['demo-cameras','demo-failover','demo-stop']) $(id).disabled=false; }
+}
+
+$('demo-cameras').onclick=()=>demoCameras('demo-cameras',{});
+$('demo-failover').onclick=()=>demoCameras('demo-cameras/pause-left',{});
+$('demo-stop').onclick=()=>demoCameras('demo-cameras/stop',{});

@@ -49,6 +49,28 @@ export function createLanPairing(databasePath,db,{addresses=pairingAddresses,por
   let live;
   let pending=Promise.resolve();
   let closed=false;
+  const invitations=new Map();
+
+  function redeem(code,gatewayDb) {
+    const invite=invitations.get(tokenHash(code));
+    if (!invite || invite.expires<=Date.now()) return null;
+    invitations.delete(tokenHash(code));
+    const person=activeStaff(gatewayDb,invite.staffId);
+    if (!person) return null;
+    const token=randomBytes(32).toString('hex');
+    addDevice(gatewayDb,person,token);
+    return token;
+  }
+
+  function activeStaff(store,staffId) {
+    return store.prepare(`SELECT id,role FROM staff WHERE id=? AND
+      NOT EXISTS(SELECT 1 FROM staff_suspensions WHERE staff_id=staff.id)`).get(staffId);
+  }
+
+  function addDevice(store,person,token) {
+    store.prepare('INSERT INTO mobile_devices(id,staff_id,role,token_hash) VALUES (?,?,?,?)')
+      .run(randomUUID(),String(person.id),person.role,tokenHash(token));
+  }
 
   async function ensure(address) {
     if (closed || basename(databasePath)===':memory:') throw new Error('Подключение недоступно в этом режиме.');
@@ -56,8 +78,9 @@ export function createLanPairing(databasePath,db,{addresses=pairingAddresses,por
     if (live?.address===address) return live;
     if (live) await new Promise(resolve=>live.server.close(resolve));
     live=undefined;
+    invitations.clear();
     const tls=await material(directory,address);
-    const server=createMobileGateway({...tls,minVersion:'TLSv1.2'},databasePath);
+    const server=createMobileGateway({...tls,minVersion:'TLSv1.2'},databasePath,redeem);
     try {
       await new Promise((resolve,reject)=>{
         server.once('error',reject);
@@ -91,18 +114,20 @@ export function createLanPairing(databasePath,db,{addresses=pairingAddresses,por
         if (error.code!=='ENOENT') console.error('RESTO Android:',error.message);
       }
     },
-    issue(address,staffId) {
+    issue(address,staffId,{oneTime=false}={}) {
       return serialized(async()=>{
-        const person=db.prepare(`SELECT id,role FROM staff WHERE id=? AND
-          NOT EXISTS(SELECT 1 FROM staff_suspensions WHERE staff_id=staff.id)`).get(staffId);
+        const person=activeStaff(db,staffId);
         if (!person) throw new Error('Выберите действующего сотрудника.');
         const binding=await ensure(address);
         await writeFile(configPath,JSON.stringify({address}),{mode:0o600});
         const token=randomBytes(32).toString('hex');
-        db.prepare('INSERT INTO mobile_devices(id,staff_id,role,token_hash) VALUES (?,?,?,?)')
-          .run(randomUUID(),String(person.id),person.role,tokenHash(token));
+        if (oneTime) {
+          const time=Date.now();
+          for (const [key,invite] of invitations) if (invite.expires<=time || invite.staffId===staffId) invitations.delete(key);
+          invitations.set(tokenHash(token),{staffId,expires:time+5*60*1000});
+        } else addDevice(db,person,token);
         const url=`https://${address}:${binding.server.address().port}`;
-        return 'RESTO1.'+Buffer.from(JSON.stringify({url,token,pin:binding.pin})).toString('base64url');
+        return (oneTime?'RESTO2.':'RESTO1.')+Buffer.from(JSON.stringify({url,token,pin:binding.pin})).toString('base64url');
       });
     },
     close() { closed=true; live?.server.close(); },

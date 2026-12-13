@@ -18,6 +18,13 @@ if [ ! -f "$webrtc" ]; then
   echo 'WebRTC AAR is missing. Run android/fetch-webrtc.sh.' >&2
   exit 1
 fi
+zxing="${RESTO_ZXING_JAR:-$PWD/build/zxing-core.jar}"
+if [ ! -f "$zxing" ]; then
+  mkdir -p "$(dirname "$zxing")"
+  curl -fsSL https://repo.maven.apache.org/maven2/com/google/zxing/core/3.5.3/core-3.5.3.jar -o "$zxing.tmp"
+  mv "$zxing.tmp" "$zxing"
+fi
+printf '%s  %s\n' '8d8064c1636fdaef7189dd9055c7d59950a8940a12f2293956446ec3c109fd82' "$zxing" | sha256sum -c -
 unzip -p "$webrtc" classes.jar > "$build/webrtc.jar"
 unzip -q "$webrtc" 'jni/*/libjingle_peerconnection_so.so' -d "$build/native"
 mv "$build/native/jni" "$build/native/lib"
@@ -27,9 +34,9 @@ mv "$build/native/jni" "$build/native/lib"
   --java "$build/generated" -A app/src/main/assets -o "$build/unsigned.apk" "$build/res.zip"
 
 find app/src/main/java "$build/generated" -name '*.java' -print > "$build/sources"
-javac --release 8 -encoding UTF-8 -classpath "$ANDROID_JAR:$build/webrtc.jar" -d "$build/classes" @"$build/sources"
+javac --release 8 -encoding UTF-8 -classpath "$ANDROID_JAR:$build/webrtc.jar:$zxing" -d "$build/classes" @"$build/sources"
 jar --create --file "$build/classes.jar" -C "$build/classes" .
-"$ANDROID_TOOLS/d8" --min-api 26 --lib "$ANDROID_JAR" --output "$build/dex" "$build/classes.jar" "$build/webrtc.jar"
+"$ANDROID_TOOLS/d8" --min-api 26 --lib "$ANDROID_JAR" --output "$build/dex" "$build/classes.jar" "$build/webrtc.jar" "$zxing"
 zip -q -j "$build/unsigned.apk" "$build/dex/"*.dex
 (cd "$build/native" && zip -qr "$build/unsigned.apk" lib)
 "$ANDROID_TOOLS/zipalign" -f 4 "$build/unsigned.apk" "$build/aligned.apk"
